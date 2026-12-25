@@ -678,6 +678,20 @@ export default function ColaboradorPage() {
             {agendaView === "diaria" && (
               <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 overflow-x-auto">
                 <div className="grid grid-cols-[64px_1fr] relative min-w-[320px]">
+                  {(() => {
+                    const nowD = new Date();
+                    const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+                    const startMinL = START_HOUR * 60;
+                    const endMinL = END_HOUR * 60;
+                    if (nowMin < startMinL || nowMin > endMinL) return null;
+                    const topPxL = ((nowMin - startMinL) / SLOT_MIN) * PX_PER_SLOT;
+                    return (
+                      <div className="absolute left-0 right-0 z-10 pointer-events-none flex items-center" style={{ top: topPxL }}>
+                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0 -ml-1" />
+                        <span className="h-0.5 flex-1 bg-red-500" />
+                      </div>
+                    );
+                  })()}
                   <div>
                     {slots.map((t) => (
                       <div key={t} style={{ height: PX_PER_SLOT }} className="text-[11px] text-zinc-500 border-t border-zinc-900 pr-2 text-right">
