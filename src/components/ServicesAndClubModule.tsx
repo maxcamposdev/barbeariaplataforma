@@ -1,4 +1,5 @@
 "use client";
+import { createClient } from "@/lib/supabase/client";
 import ClubRequestsAdminPanel from "./ClubRequestsAdminPanel";
 
 import { useMemo, useState } from "react";
@@ -418,6 +419,58 @@ export default function ServicesAndClubModule({
     });
   }
 
+  const [folhaMonth, setFolhaMonth] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string }> }>(() => {
+    try {
+      if (typeof window === "undefined") return { released: {} };
+      const raw = window.localStorage.getItem("barbearia_club_folha_v1");
+      const p = raw ? JSON.parse(raw) : null;
+      return p && p.released ? p : { released: {} };
+    } catch {
+      return { released: {} };
+    }
+  });
+
+  function monthLabel(my: string) {
+    const parts = my.split("-");
+    return `${parts[1]}/${parts[0]}`;
+  }
+
+  function releaseFolha() {
+    const my = folhaMonth;
+    if (!my) return;
+    const label = monthLabel(my);
+    const next = { ...folha, released: { ...folha.released, [my]: { releasedAt: new Date().toISOString() } } };
+    setFolha(next);
+    try {
+      window.localStorage.setItem("barbearia_club_folha_v1", JSON.stringify(next));
+    } catch {}
+    try {
+      void createClient().from("admin_notifications").insert({
+        type: "folha_club",
+        title: "Folha Club liberada",
+        message: `Folha Club de ${label} liberada \u2014 comiss\u00f5es dispon\u00edveis no portal.`,
+        read: false,
+        target_tab: "colaboradores",
+      });
+    } catch {}
+  }
+
+  function reopenFolha() {
+    const my = folhaMonth;
+    if (!my) return;
+    const nextReleased = { ...folha.released };
+    delete nextReleased[my];
+    const next = { ...folha, released: nextReleased };
+    setFolha(next);
+    try {
+      window.localStorage.setItem("barbearia_club_folha_v1", JSON.stringify(next));
+    } catch {}
+  }
+
   const summaryByBarber = useMemo(() => {
     const map: Record<string, { club: number; avulso: number; pendente: number }> = {};
     for (const c of state.commissions) {
@@ -757,6 +810,50 @@ export default function ServicesAndClubModule({
               <p className="text-xs text-[#F3D066]">Total Geral do Período</p>
               <p className="text-2xl font-extrabold text-[#E5C158] mt-1">R$ {totalGeral.toFixed(2)}</p>
             </div>
+          </div>
+          <div className="bg-zinc-900/90 border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-[#E5C158]">{"Folha Club \u2014 Fechamento Mensal"}</h4>
+            <p className="text-[11px] text-zinc-400">{"Contabilidade de comiss\u00f5es Club do m\u00eas. Ao liberar, os colaboradores passam a ver as comiss\u00f5es daquele m\u00eas no portal."}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="month"
+                value={folhaMonth}
+                onChange={(e) => setFolhaMonth(e.target.value)}
+                className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-100"
+              />
+              {folha.released[folhaMonth] ? (
+                <>
+                  <span className="text-xs text-emerald-300 font-semibold">{"Liberada em " + new Date(folha.released[folhaMonth].releasedAt).toLocaleString("pt-BR")}</span>
+                  <button onClick={reopenFolha} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer">{"Reabrir m\u00eas"}</button>
+                </>
+              ) : (
+                <button onClick={releaseFolha} className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-zinc-950 text-xs font-bold cursor-pointer">{"Liberar comiss\u00f5es do m\u00eas"}</button>
+              )}
+            </div>
+            {(() => {
+              const label = monthLabel(folhaMonth);
+              const clubMonth = state.commissions.filter((c) => c.origin === "Club" && String(c.dateLabel || "").includes(label));
+              if (clubMonth.length === 0) return <p className="text-xs text-zinc-500">{"Nenhuma comiss\u00e3o Club registrada em " + label}.</p>;
+              const porBarber: Record<string, number> = {};
+              for (const c of clubMonth) {
+                porBarber[c.barber] = (porBarber[c.barber] || 0) + c.amount;
+              }
+              const total = clubMonth.reduce((a, b) => a + b.amount, 0);
+              return (
+                <div className="space-y-1 text-xs">
+                  {Object.keys(porBarber).map((name) => (
+                    <div key={name} className="flex justify-between bg-zinc-950/60 border border-zinc-800 px-3 py-1.5 rounded-lg">
+                      <span>{name}</span>
+                      <strong className="text-emerald-400">{"R$ " + porBarber[name].toFixed(2)}</strong>
+                    </div>
+                  ))}
+                  <div className="flex justify-between px-3 py-1.5 font-bold text-[#F3D066]">
+                    <span>{"Total Club " + label}</span>
+                    <span>{"R$ " + total.toFixed(2)}</span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {store.barbers.map((b) => {

@@ -1,4 +1,5 @@
 "use client";
+import { createClient } from "@/lib/supabase/client";
 import MiniCalendarPicker from "@/components/MiniCalendarPicker";
 
 import { useEffect, useMemo, useState } from "react";
@@ -240,6 +241,7 @@ export default function AppointmentsModule({
   }
 
   function saveItem() {
+    const wasNewAppt = !activeId;
     if (!isBlock && (!formClient.trim() || selectedSvcs.length === 0)) {
       setMsg({ type: "err", text: "Informe o cliente e selecione pelo menos um serviço." });
       return;
@@ -312,6 +314,17 @@ export default function AppointmentsModule({
       }
       setSelectedDate(formDate);
       setMsg({ type: "ok", text: isBlock ? "Horário bloqueado." : `Agendamento de ${novo.clientName} salvo (${formTotalDur} min).` });
+      if (!isBlock && wasNewAppt) {
+        try {
+          void createClient().from("admin_notifications").insert({
+            type: "agendamento",
+            title: "Novo agendamento (admin)",
+            message: `${novo.clientName || "Cliente"} · ${novo.date || ""} ${novo.startTime || ""} (${novo.barber || ""})`,
+            read: false,
+            target_tab: "agendamentos",
+          });
+        } catch {}
+      }
     }
     setShowForm(false);
     setActiveId(null);

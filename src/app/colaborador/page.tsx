@@ -44,6 +44,7 @@ const APPT_KEY = "barbearia_appointments_v1";
 const CLUB_KEY = "barbearia_club_fixed_v3";
 const VALES_KEY = "barbearia_vales_v1";
 const STORE_PURCHASES_KEY = "barbearia_collab_store_purchases_v1";
+const FOLHA_KEY = "barbearia_club_folha_v1";
 const SESSION_KEY = "barbearia_collab_session";
 
 const START_HOUR = 8;
@@ -103,8 +104,11 @@ export default function ColaboradorPage() {
   const [comms, setComms] = useState<Comm[]>([]);
   const [vales, setVales] = useState<Vale[]>([]);
   const [storePurchases, setStorePurchases] = useState<Vale[]>([]);
+  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string }> }>({ released: {} });
   const [newAlertCount, setNewAlertCount] = useState(0);
   const lastIdsRef = useRef<Set<number>>(new Set());
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifInitRef = useRef(false);
 
   const [activeApptId, setActiveApptId] = useState<number | null>(null);
   const [apptSvcSel, setApptSvcSel] = useState("");
@@ -148,6 +152,9 @@ export default function ColaboradorPage() {
       const rawPurchases = localStorage.getItem(STORE_PURCHASES_KEY);
       const parsedPurchases = rawPurchases ? JSON.parse(rawPurchases) : [];
       if (Array.isArray(parsedPurchases)) setStorePurchases(parsedPurchases);
+      const rawFolha = localStorage.getItem(FOLHA_KEY);
+      const parsedFolha = rawFolha ? JSON.parse(rawFolha) : null;
+      if (parsedFolha && parsedFolha.released) setFolha(parsedFolha);
     } catch {}
   }
 
@@ -316,27 +323,62 @@ export default function ColaboradorPage() {
 
   useEffect(() => {
     if (!loggedBarber || typeof window === "undefined") return;
-    let cleanup = () => {};
-    try {
-      const supabase = createClient();
-      const channel = supabase
-        .channel("colab-notificacoes")
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "admin_notifications" },
-          (payload: any) => {
-            const n = (payload as { new?: { message?: string; read?: boolean } }).new;
-            if (!n || n.read === true) return;
-            if ((n.message || "").includes(loggedBarber)) {
-              setNewAlertCount((prev) => prev + 1);
-              playCollabChime();
-            }
+    const barberName: string = loggedBarber;
+    const supabase = createClient();
+    async function pollNotifs() {
+      try {
+        const { data } = await supabase
+          .from("admin_notifications")
+          .select("id, message, type, target_tab")
+          .eq("read", false)
+          .order("created_at", { ascending: false })
+          .limit(30);
+        if (!data) return;
+        let added = 0;
+        for (const n of data) {
+          const id = String(n.id);
+          if (seenNotifIdsRef.current.has(id)) continue;
+          seenNotifIdsRef.current.add(id);
+          if (!notifInitRef.current) continue;
+          if (String(n.type || "") === "reset_senha") continue;
+          const matches = String(n.message || "").includes(barberName) || String(n.target_tab || "") === "colaboradores";
+          if (matches) added += 1;
+        }
+        notifInitRef.current = true;
+        if (added > 0) {
+          setNewAlertCount((prev) => prev + added);
+          playCollabChime();
+        }
+      } catch {}
+    }
+    void pollNotifs();
+    const notifInterval = window.setInterval(() => { void pollNotifs(); }, 20000);
+    const channel = supabase
+      .channel("colab-notificacoes-v2")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "admin_notifications" },
+        (payload: any) => {
+          const n = (payload as { new?: { id?: string; message?: string; type?: string; target_tab?: string; read?: boolean } }).new;
+          if (!n || n.read === true) return;
+          const id = String(n.id ?? "");
+          if (id) {
+            if (seenNotifIdsRef.current.has(id)) return;
+            seenNotifIdsRef.current.add(id);
           }
-        )
-        .subscribe();
-      cleanup = () => { void supabase.removeChannel(channel); };
-    } catch {}
-    return cleanup;
+          if (String(n.type || "") === "reset_senha") return;
+          const matches = String(n.message || "").includes(loggedBarber) || String(n.target_tab || "") === "colaboradores";
+          if (matches) {
+            setNewAlertCount((prev) => prev + 1);
+            playCollabChime();
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      window.clearInterval(notifInterval);
+      void supabase.removeChannel(channel);
+    };
   }, [loggedBarber]);
   function handleLogout() {
     window.sessionStorage.removeItem(SESSION_KEY);
@@ -582,7 +624,7 @@ export default function ColaboradorPage() {
             }`}
           >
             <Bell className="w-4 h-4" />
-            {newAlertCount > 0 ? `${newAlertCount} novo(s) agendamento(s)` : "Sem novos alertas"}
+            {newAlertCount > 0 ? `${newAlertCount} novo(s) alerta(s)` : "Sem novos alertas"}
           </button>
         </div>
 
@@ -757,7 +799,9 @@ export default function ColaboradorPage() {
           const monthComms = myComms.filter((c) => !selectedMonth || String(c.dateLabel || "").includes(currentMY));
           const isClub = (c: Comm) => String(c.origin || "").toLowerCase().includes("club");
           const isProduct = (c: Comm) => String(c.origin || "").toLowerCase().includes("prod");
-          const isClosedClub = (c: Comm) => c.paid || !String(c.dateLabel || "").includes(currentMY);
+          const folhaKey = currentMY ? `${currentMY.slice(3)}-${currentMY.slice(0, 2)}` : "";
+          const folhaReleased = Boolean(folha.released?.[folhaKey]?.releasedAt);
+          const isClosedClub = (c: Comm) => c.paid || folhaReleased;
 
           const avulsos = monthComms.filter((c) => !isClub(c) && !isProduct(c));
           const produtos = monthComms.filter((c) => isProduct(c));
