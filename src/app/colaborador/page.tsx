@@ -37,9 +37,10 @@ type FolhaReportP = {
   sentAt: string;
   conf: { name: string; usos: number; comms: number; esperado: number; registrado: number; dif: number; ok: boolean }[];
   clubRows: { d: string; cli: string; svc: string; bar: string; val: number }[];
-  avulsoRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  atendRows?: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  svcRows?: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
   prodRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
-  totals: { club: number; avulso: number; prod: number; geral: number };
+  totals: { club: number; avulso?: number; atend?: number; svc?: number; prod: number; geral: number };
 };
 
 type Vale = {
@@ -813,7 +814,9 @@ export default function ColaboradorPage() {
           const folhaReleased = Boolean(folha.released?.[folhaKey]?.releasedAt);
           const isClosedClub = (c: Comm) => c.paid || folhaReleased;
 
-          const avulsos = monthComms.filter((c) => !isClub(c) && !isProduct(c));
+          const isAtendSvcP = (c: Comm) => { const s = String(c.service || "").toLowerCase(); return s.includes("corte") || s.includes("barba"); };
+          const atendAppts = monthComms.filter((c) => !isClub(c) && !isProduct(c) && isAtendSvcP(c));
+          const outrosServs = monthComms.filter((c) => !isClub(c) && !isProduct(c) && !isAtendSvcP(c));
           const produtos = monthComms.filter((c) => isProduct(c));
           const clubFechadas = monthComms.filter((c) => isClub(c) && isClosedClub(c));
           const clubEmAberto = monthComms.filter((c) => isClub(c) && !isClosedClub(c));
@@ -859,13 +862,15 @@ export default function ColaboradorPage() {
                   />
                 </label>
               </div>
-              <div className="grid grid-cols-3 gap-3 text-xs">
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3"><p className="text-zinc-400">Avulsos</p><p className="text-base font-extrabold text-[#F3D066]">{money(sum(avulsos))}</p></div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3"><p className="text-zinc-400">Atend. Avulsos</p><p className="text-base font-extrabold text-[#F3D066]">{money(sum(atendAppts))}</p></div>
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3"><p className="text-zinc-400">Serviços Avulsos</p><p className="text-base font-extrabold text-orange-400">{money(sum(outrosServs))}</p></div>
                 <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3"><p className="text-zinc-400">Produtos</p><p className="text-base font-extrabold text-sky-400">{money(sum(produtos))}</p></div>
                 <div className="bg-zinc-950 border border-amber-500/30 rounded-xl p-3"><p className="text-zinc-400">Club (Fechado)</p><p className="text-base font-extrabold text-emerald-400">{money(sum(clubFechadas))}</p></div>
               </div>
 
-              {renderList("Serviços Avulsos", avulsos, "Nenhuma comissão avulsa registrada.")}
+              {renderList("Atendimentos Avulsos", atendAppts, "Nenhuma comissão de atendimento avulso registrada.")}
+              {renderList("Outros Serviços Avulsos", outrosServs, "Nenhum outro serviço avulso comissionado.")}
               {renderList("Produtos", produtos, "Nenhuma comissão de produto registrada.")}
 
               {clubEmAberto.length > 0 && (
