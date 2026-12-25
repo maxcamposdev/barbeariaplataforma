@@ -2,6 +2,8 @@
 import { createClient } from "@/lib/supabase/client";
 
 export const CLIENTE_SESSION_KEY = "barbearia_cliente_session";
+export const CLIENTE_SESSION_P_KEY = "barbearia_cliente_session_p";
+export const CLIENTE_LEMBRAR_KEY = "barbearia_cliente_lembrar";
 
 export type ClienteSession = { id: string; nome: string; whatsapp: string; email?: string | null };
 export type ClienteAuthResult = { error?: string; session?: ClienteSession };
@@ -22,6 +24,10 @@ export async function hashSenha(s: string): Promise<string> {
 export function getClienteSession(): ClienteSession | null {
   if (typeof window === "undefined") return null;
   try {
+    const rp = window.localStorage.getItem(CLIENTE_SESSION_P_KEY);
+    if (rp) return JSON.parse(rp);
+  } catch {}
+  try {
     const raw = window.sessionStorage.getItem(CLIENTE_SESSION_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
@@ -29,15 +35,22 @@ export function getClienteSession(): ClienteSession | null {
   }
 }
 
-export function setClienteSession(c: ClienteSession | null) {
+export function setClienteSession(c: ClienteSession | null, lembrar?: boolean) {
   if (typeof window === "undefined") return;
   try {
-    if (c) window.sessionStorage.setItem(CLIENTE_SESSION_KEY, JSON.stringify(c));
-    else window.sessionStorage.removeItem(CLIENTE_SESSION_KEY);
+    if (c && lembrar) {
+      window.localStorage.setItem(CLIENTE_SESSION_P_KEY, JSON.stringify(c));
+      window.sessionStorage.removeItem(CLIENTE_SESSION_KEY);
+    } else if (c) {
+      window.sessionStorage.setItem(CLIENTE_SESSION_KEY, JSON.stringify(c));
+    } else {
+      window.localStorage.removeItem(CLIENTE_SESSION_P_KEY);
+      window.sessionStorage.removeItem(CLIENTE_SESSION_KEY);
+    }
   } catch {}
 }
 
-export async function clienteSignup(nome: string, whatsapp: string, email: string, senha: string): Promise<ClienteAuthResult> {
+export async function clienteSignup(nome: string, whatsapp: string, email: string, senha: string, lembrar?: boolean): Promise<ClienteAuthResult> {
   const supabase = createClient();
   const wNorm = normalizeDigits(whatsapp);
   if (nome.trim().length < 3 || /[0-9]/.test(nome.trim())) return { error: "Digite seu nome completo (apenas letras)." };
@@ -54,11 +67,11 @@ export async function clienteSignup(nome: string, whatsapp: string, email: strin
   if (error) return { error: "Falha ao criar conta: " + error.message };
   const c = data as { id: string; nome: string; whatsapp: string; email: string | null };
   const session: ClienteSession = { id: c.id, nome: c.nome, whatsapp: c.whatsapp, email: c.email };
-  setClienteSession(session);
+  setClienteSession(session, lembrar);
   return { session };
 }
 
-export async function clienteLogin(identificador: string, senha: string): Promise<ClienteAuthResult> {
+export async function clienteLogin(identificador: string, senha: string, lembrar?: boolean): Promise<ClienteAuthResult> {
   const supabase = createClient();
   const id = (identificador || "").trim();
   const digits = normalizeDigits(id);
@@ -72,7 +85,7 @@ export async function clienteLogin(identificador: string, senha: string): Promis
   const row = data as { id: string; nome: string; whatsapp: string; email: string | null; senha: string };
   if (row.senha !== hash && row.senha !== "plain::" + senha) return { error: "Senha incorreta." };
   const session: ClienteSession = { id: row.id, nome: row.nome, whatsapp: row.whatsapp, email: row.email };
-  setClienteSession(session);
+  setClienteSession(session, lembrar);
   return { session };
 }
 
