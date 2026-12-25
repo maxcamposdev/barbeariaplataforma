@@ -105,6 +105,10 @@ export default function Home() {
   const [edSvc, setEdSvc] = useState("");
   const [edBarber, setEdBarber] = useState("");
   const [edBusy, setEdBusy] = useState(false);
+  type ClienteNotif = { id: string; title: string; message: string; read: boolean; criado_em: string };
+  const [notifList, setNotifList] = useState<ClienteNotif[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifUnread = notifList.filter((n) => !n.read).length;
   const [waCode, setWaCode] = useState("");
   const [authMethod, setAuthMethod] = useState<string>("Sem cadastro");
   const [selectedService, setSelectedService] = useState("Corte Masculino");
@@ -155,6 +159,44 @@ export default function Home() {
       if (data) setMinhaAgenda(data as { id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]);
     } catch {}
   }
+
+  async function carregarNotifs(cid: string) {
+    try {
+      const { data } = await createClient()
+        .from("barbearia_cliente_notifs")
+        .select("id,title,message,read,criado_em")
+        .eq("cliente_id", cid)
+        .order("criado_em", { ascending: false })
+        .limit(30);
+      if (data) setNotifList(data as ClienteNotif[]);
+    } catch {}
+  }
+
+  async function marcarNotifsLidas() {
+    const s = getClienteSession();
+    if (!s) return;
+    try {
+      const unread = notifList.filter((n) => !n.read).map((n) => n.id);
+      if (unread.length > 0) await createClient().from("barbearia_cliente_notifs").update({ read: true }).in("id", unread);
+      void carregarNotifs(s.id);
+    } catch {}
+  }
+
+  useEffect(() => {
+    const s = getClienteSession();
+    if (!s) return;
+    void carregarNotifs(s.id);
+    const t = setInterval(() => void carregarNotifs(s.id), 20000);
+    try {
+      const ch = createClient()
+        .channel("cliente-notificacoes-v1")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "barbearia_cliente_notifs" }, (payload: { new: { cliente_id?: string } }) => {
+          if (payload?.new?.cliente_id === s.id) void carregarNotifs(s.id);
+        })
+        .subscribe();
+      return () => { try { void createClient().removeChannel(ch); } catch {} clearInterval(t); };
+    } catch { return () => clearInterval(t); }
+  }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -438,7 +480,11 @@ export default function Home() {
           void createClient()
             .from("barbearia_cliente_agendas")
             .insert({ cliente_id: cs.id, cliente_nome: cs.nome, data: datePart || "", hora: (timePart || "").slice(0, 5), barbeiro: selectedBarber, servico: selectedService, status: "agendado", appt_id: newAppt.id })
-            .then(() => { carregarMinhaAgenda(cs.id); void carregarMeusAppts(); });
+            .then(() => {
+              carregarMinhaAgenda(cs.id);
+              void carregarMeusAppts();
+              void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: cs.id, title: "Agendamento confirmado", message: selectedService + " em " + (datePart || "").split("-").reverse().join("/") + " às " + (timePart || "").slice(0, 5) + " com " + selectedBarber, read: false }).then(() => carregarNotifs(cs.id));
+            });
         }
       } catch {}
       void replaceSchedule(list).catch((err) => console.error("Erro ao sincronizar agenda:", err));
@@ -628,9 +674,34 @@ export default function Home() {
               <div className="bg-zinc-950/60 border border-[#D4AF37]/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-zinc-200">Olá, <strong className="text-[#F3D066]">{cliente.nome}</strong> · {cliente.whatsapp}</p>
                 <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => setNotifOpen((v) => !v)} className="relative w-9 h-9 rounded-full bg-zinc-900 border border-[#D4AF37]/50 flex items-center justify-center cursor-pointer" title="Notificações">
+                    <span>🔔</span>
+                    {notifUnread > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{notifUnread}</span>
+                    )}
+                  </button>
                   <button type="button" onClick={() => { setCpOpen((v) => !v); setCpErr(""); }} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Alterar senha</button>
                   <button type="button" onClick={handleLogout} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Trocar conta</button>
                 </div>
+              </div>
+            )}
+
+            {cliente && notifOpen && (
+              <div className="bg-zinc-900/90 border border-[#D4AF37]/40 rounded-2xl p-4 space-y-2">
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-sm text-[#E5C158]">Notificações</h3>
+                  <button type="button" onClick={marcarNotifsLidas} className="text-[11px] text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Marcar todas como lidas</button>
+                </div>
+                {notifList.length === 0 ? (
+                  <p className="text-xs text-zinc-500 py-2">Nenhuma notificação ainda — agende um atendimento para ver as atualizações aqui.</p>
+                ) : (
+                  notifList.map((n) => (
+                    <div key={n.id} className={`text-xs border rounded-xl px-3 py-2 ${n.read ? "border-zinc-800 bg-zinc-950/60 text-zinc-400" : "border-[#D4AF37]/40 bg-[#D4AF37]/10 text-zinc-100"}`}>
+                      <p className="font-bold">{n.title}</p>
+                      <p>{n.message}</p>
+                    </div>
+                  ))
+                )}
               </div>
             )}
 
