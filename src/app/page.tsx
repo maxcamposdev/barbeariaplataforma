@@ -1,6 +1,7 @@
 "use client";
 import { createClient } from "@/lib/supabase/client";
 import { replaceSchedule } from "@/lib/supabase/sync";
+import { getClienteSession, setClienteSession, clienteLogin, clienteSignup, clienteEsqueci, type ClienteSession } from "@/lib/clienteAuth";
 import PWAInstallButton from "@/components/PWAInstallButton";
 import MiniCalendarPicker from "@/components/MiniCalendarPicker";
 import { loadStore, saveStore, normalizePhone } from "@/lib/store";
@@ -78,6 +79,17 @@ export default function Home() {
   const [clientName, setClientName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [clientEmail, setClientEmail] = useState("");
+  const [cliente, setCliente] = useState<ClienteSession | null>(null);
+  const [authView, setAuthView] = useState<"login" | "signup">("login");
+  const [authErr, setAuthErr] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [loginId, setLoginId] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+  const [suName, setSuName] = useState("");
+  const [suWhats, setSuWhats] = useState("");
+  const [suEmail, setSuEmail] = useState("");
+  const [suPass, setSuPass] = useState("");
+  const [minhaAgenda, setMinhaAgenda] = useState<{ id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]>([]);
   const [waCodeSent, setWaCodeSent] = useState(false);
   const [waCode, setWaCode] = useState("");
   const [authMethod, setAuthMethod] = useState<string>("Sem cadastro");
@@ -105,33 +117,75 @@ export default function Home() {
     }
   }, []);
 
+  useEffect(() => {
+    const s = getClienteSession();
+    if (!s) return;
+    setCliente(s);
+    setClientName(s.nome);
+    setWhatsapp(s.whatsapp);
+    setClientEmail(s.email || "");
+    void carregarMinhaAgenda(s.id);
+  }, []);
+
+  async function carregarMinhaAgenda(cid: string) {
+    try {
+      const { data } = await createClient()
+        .from("barbearia_cliente_agendas")
+        .select("id,data,hora,barbeiro,servico,status")
+        .eq("cliente_id", cid)
+        .order("criado_em", { ascending: false })
+        .limit(20);
+      if (data) setMinhaAgenda(data as { id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]);
+    } catch {}
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthErr("");
+    setAuthBusy(true);
+    const r = await clienteLogin(loginId, loginPass);
+    setAuthBusy(false);
+    if (r.error || !r.session) { setAuthErr(r.error || "Nao foi possivel entrar."); return; }
+    setCliente(r.session);
+    setClientName(r.session.nome);
+    setWhatsapp(r.session.whatsapp);
+    setClientEmail(r.session.email || "");
+    void carregarMinhaAgenda(r.session.id);
+  }
+
+  async function handleSignup(e: React.FormEvent) {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthErr("");
+    setAuthBusy(true);
+    const r = await clienteSignup(suName, suWhats, suEmail, suPass);
+    setAuthBusy(false);
+    if (r.error || !r.session) { setAuthErr(r.error || "Nao foi possivel criar a conta."); return; }
+    setCliente(r.session);
+    setClientName(r.session.nome);
+    setWhatsapp(r.session.whatsapp);
+    setClientEmail(r.session.email || "");
+    void carregarMinhaAgenda(r.session.id);
+  }
+
+  async function handleEsqueci() {
+    if (!loginId.trim()) { setAuthErr("Digite seu WhatsApp ou e-mail para o admin localizar sua conta."); return; }
+    await clienteEsqueci(loginId.trim());
+    setAuthErr("Pedido enviado — fale com o admin da barbearia para receber a nova senha.");
+  }
+
+  function handleLogout() {
+    setClienteSession(null);
+    setCliente(null);
+    setAuthView("login");
+    setStep(1);
+  }
   function handleStep1(e: React.FormEvent) {
     e.preventDefault();
+    if (!cliente) return;
     if (!clientName.trim() || !whatsapp.trim()) return;
     setFeedback("");
-    setWaCodeSent(false);
-    setWaCode("");
-    setStep(2);
-  }
-
-  function handleSendWaCode() {
-    setWaCodeSent(true);
-    fetch("http://localhost:4000/whatsapp/send-code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ whatsapp }),
-    }).catch(() => {});
-  }
-
-  function handleConfirmWaCode(e: React.FormEvent) {
-    e.preventDefault();
-    if (!waCode.trim()) return;
-    setAuthMethod("WhatsApp (Código)");
-    setStep(3);
-  }
-
-  function chooseAuth(method: string) {
-    setAuthMethod(method);
     setStep(3);
   }
 
@@ -258,8 +312,18 @@ export default function Home() {
         products: [],
         discount: 0,
         status: "agendado",
+        clientId: getClienteSession()?.id ?? null,
       });
       window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
+      try {
+        const cs = getClienteSession();
+        if (cs) {
+          void createClient()
+            .from("barbearia_cliente_agendas")
+            .insert({ cliente_id: cs.id, cliente_nome: cs.nome, data: datePart || "", hora: (timePart || "").slice(0, 5), barbeiro: selectedBarber, servico: selectedService, status: "agendado" })
+            .then(() => carregarMinhaAgenda(cs.id));
+        }
+      } catch {}
       void replaceSchedule(list).catch((err) => console.error("Erro ao sincronizar agenda:", err));
       try {
         const newest = list[list.length - 1] ?? list[0];
@@ -382,41 +446,109 @@ export default function Home() {
 
             </div>
 
+            {!cliente && (
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
+                <h2 className="text-xl font-extrabold tracking-tight text-[#E5C158] text-center">Entrar ou criar conta</h2>
+                <p className="text-xs text-zinc-400 text-center">O agendamento exige conta — seus dados ficam salvos para as próximas visitas e para assinar o Clube.</p>
+                <div className="flex items-center justify-center gap-2">
+                  <button type="button" onClick={() => { setAuthView("login"); setAuthErr(""); }} className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${authView === "login" ? "bg-[#D4AF37] text-zinc-950 border-[#F3D066]" : "bg-zinc-900 text-zinc-300 border-zinc-800"}`}>Entrar</button>
+                  <button type="button" onClick={() => { setAuthView("signup"); setAuthErr(""); }} className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${authView === "signup" ? "bg-[#D4AF37] text-zinc-950 border-[#F3D066]" : "bg-zinc-900 text-zinc-300 border-zinc-800"}`}>Criar conta</button>
+                </div>
+                {authErr && (
+                  <div className="rounded-xl bg-red-500/10 border border-red-500/40 px-3 py-2 text-xs text-red-300">{authErr}</div>
+                )}
+                {authView === "login" ? (
+                  <form onSubmit={handleLogin} className="space-y-3">
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">WhatsApp ou e-mail</span>
+                      <input required value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="(11) 99999-9999 ou voce@email.com" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25 transition" />
+                    </label>
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">Senha</span>
+                      <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Sua senha" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25 transition" />
+                    </label>
+                    <button type="submit" disabled={authBusy} className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-[#D4AF37]/20 cursor-pointer disabled:opacity-60">
+                      {authBusy ? "Entrando..." : "Entrar →"}
+                    </button>
+                    <button type="button" onClick={handleEsqueci} className="text-xs text-zinc-500 hover:text-zinc-300 underline cursor-pointer">Esqueci minha senha</button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSignup} className="space-y-3">
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">Nome completo *</span>
+                      <input required pattern="[^0-9]*" title="O nome deve conter apenas letras" value={suName} onChange={(e) => setSuName(e.target.value.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s'-]/g, ""))} placeholder="Ex: Carlos Silva" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] transition" />
+                    </label>
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">WhatsApp *</span>
+                      <input required inputMode="tel" maxLength={15} pattern="\(\d{2}\) \d{5}-\d{4}" title="Digite DDD + 9 dígitos: (00) 00000-0000" value={suWhats} onChange={(e) => setSuWhats(maskPhone(e.target.value))} placeholder="(11) 99999-9999" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] transition" />
+                    </label>
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">E-mail (opcional)</span>
+                      <input type="email" value={suEmail} onChange={(e) => setSuEmail(e.target.value)} placeholder="voce@email.com" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] transition" />
+                    </label>
+                    <label className="block">
+                      <span className="text-sm text-zinc-300">Senha *</span>
+                      <input required type="password" value={suPass} onChange={(e) => setSuPass(e.target.value)} placeholder="Mínimo 4 caracteres" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] transition" />
+                    </label>
+                    <button type="submit" disabled={authBusy} className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-[#D4AF37]/20 cursor-pointer disabled:opacity-60">
+                      {authBusy ? "Criando conta..." : "Criar conta e agendar →"}
+                    </button>
+                    <p className="text-[11px] text-zinc-500 text-center">Conta única: serve pra agenda e pra assinar o Clube depois.</p>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {cliente && (
+              <div className="bg-zinc-950/60 border border-[#D4AF37]/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-zinc-200">Olá, <strong className="text-[#F3D066]">{cliente.nome}</strong> · {cliente.whatsapp}</p>
+                <button type="button" onClick={handleLogout} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Trocar conta</button>
+              </div>
+            )}
+
+            {cliente && minhaAgenda.length > 0 && (
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 space-y-2">
+                <h3 className="font-bold text-sm text-[#E5C158]">Meus agendamentos</h3>
+                {minhaAgenda.slice(0, 6).map((a) => (
+                  <div key={a.id} className="flex flex-wrap justify-between gap-2 text-xs bg-zinc-950/60 border border-zinc-800 px-3 py-2 rounded-lg">
+                    <span className="text-zinc-200">{a.data ? a.data.split("-").reverse().join("/") : "—"} · {a.hora || "—"} · {a.servico || "—"}</span>
+                    <span className="text-zinc-400">{a.barbeiro || "—"} · {a.status || "agendado"}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Card do formulário */}
             <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 shadow-2xl">
               {/* Indicador visual de etapas */}
               <div className="flex items-center justify-between mb-6">
                 {[
                   { n: 1, label: "Seus dados" },
-                  { n: 2, label: "Confirmação" },
                   { n: 3, label: "Horário" },
                 ].map((s, idx) => (
                   <div key={s.n} className="flex items-center flex-1 last:flex-none">
                     <div className="flex items-center gap-2">
                       <span
                         className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border transition-all ${
-                          step === s.n
+                          step >= s.n
                             ? "bg-[#D4AF37] text-zinc-950 border-[#E5C158] shadow shadow-[#D4AF37]/30"
-                            : step > s.n
-                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/50"
                             : "bg-zinc-800 text-zinc-500 border-zinc-700"
                         }`}
                       >
-                        {step > s.n ? "✓" : s.n}
+                        {s.n}
                       </span>
                       <span className={`text-xs font-medium hidden sm:inline ${step >= s.n ? "text-zinc-200" : "text-zinc-500"}`}>
                         {s.label}
                       </span>
                     </div>
-                    {idx < 2 && (
+                    {idx < 1 && (
                       <div className={`flex-1 h-0.5 mx-3 rounded ${step > s.n ? "bg-emerald-500/50" : "bg-zinc-800"}`} />
                     )}
                   </div>
                 ))}
               </div>
-
               {/* ETAPA 1 */}
-              {step === 1 && (
+              {cliente && step === 1 && (
                 <form onSubmit={handleStep1} className="space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-zinc-300 mb-1.5">Nome completo *</label>
@@ -453,100 +585,8 @@ export default function Home() {
                 </form>
               )}
 
-              {/* ETAPA 2 */}
-              {step === 2 && (
-                <div className="space-y-5">
-                  <div className="p-5 rounded-xl bg-zinc-950/60 border border-zinc-800 space-y-4">
-                    <div>
-                      <h3 className="text-lg font-bold">Confirme seu WhatsApp</h3>
-                      <p className="text-zinc-400 text-sm mt-0.5">
-                        Enviaremos um código de confirmação para <strong className="text-zinc-200">{whatsapp}</strong>.
-                      </p>
-                    </div>
-
-                    {!waCodeSent ? (
-                      <button
-                        type="button"
-                        onClick={handleSendWaCode}
-                        className="w-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold py-3.5 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer"
-                      >
-                        <MessageCircle className="w-5 h-5" /> Enviar código para WhatsApp
-                      </button>
-                    ) : (
-                      <form onSubmit={handleConfirmWaCode} className="space-y-3">
-                        <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2">
-                          Modo teste (sem API ainda): digite qualquer código, ex.: <strong>123456</strong>.
-                        </p>
-                        <input
-                          required
-                          value={waCode}
-                          onChange={(e) => setWaCode(e.target.value)}
-                          placeholder="Digite o código recebido"
-                          className="w-full bg-zinc-900 border border-emerald-500/60 rounded-xl px-4 py-3 text-center tracking-widest text-base font-bold focus:outline-none focus:border-emerald-400"
-                        />
-                        <button
-                          type="submit"
-                          className="w-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold py-3 rounded-xl transition cursor-pointer"
-                        >
-                          Confirmar código
-                        </button>
-                      </form>
-                    )}
-
-                    <div className="pt-4 border-t border-zinc-800">
-                      <p className="text-xs text-zinc-400 text-center mb-3">Ou cadastre-se com:</p>
-                      <div className="flex items-center justify-center gap-5">
-                        <button
-                          type="button"
-                          title="Cadastrar com Google"
-                          aria-label="Cadastrar com Google"
-                          onClick={() => chooseAuth("Google")}
-                          className="w-12 h-12 rounded-full bg-white hover:scale-105 flex items-center justify-center transition cursor-pointer shadow-md"
-                        >
-                          <svg viewBox="0 0 24 24" className="w-6 h-6">
-                            <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.83z" />
-                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24z" />
-                            <path fill="#FBBC05" d="M5.29 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4.01-3.1z" />
-                            <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4.01 3.1c.94-2.84 3.59-4.95 6.71-4.95z" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          title="Cadastrar com Apple"
-                          aria-label="Cadastrar com Apple"
-                          onClick={() => chooseAuth("Apple")}
-                          className="w-12 h-12 rounded-full bg-black border border-zinc-600 hover:scale-105 text-white flex items-center justify-center transition cursor-pointer shadow-md"
-                        >
-                          <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-                            <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          title="Cadastrar com E-mail"
-                          aria-label="Cadastrar com E-mail"
-                          onClick={() => chooseAuth("E-mail")}
-                          className="w-12 h-12 rounded-full bg-[#D4AF37] hover:scale-105 text-zinc-950 flex items-center justify-center transition cursor-pointer shadow-md"
-                        >
-                          <Mail className="w-6 h-6" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <button type="button" onClick={() => setStep(1)} className="text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer">
-                      ← Voltar
-                    </button>
-                    <button type="button" onClick={() => chooseAuth("Sem cadastro")} className="text-[11px] text-zinc-500 hover:text-zinc-300 underline cursor-pointer">
-                      seguir sem cadastro
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* ETAPA 3 */}
-              {step === 3 && (
+              {cliente && step === 3 && (
                 <form onSubmit={handleBook} className="space-y-4">
                   <div className="text-xs text-zinc-400 bg-zinc-950/60 border border-zinc-800 rounded-xl px-4 py-2.5 flex flex-wrap justify-between gap-2">
                     <span>Cliente: <strong className="text-zinc-200">{clientName}</strong></span>

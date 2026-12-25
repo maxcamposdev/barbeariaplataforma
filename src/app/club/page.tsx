@@ -12,6 +12,7 @@ import MiniCalendarPicker from "@/components/MiniCalendarPicker";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { loadStore, saveStore } from "@/lib/store";
+import { getClienteSession } from "@/lib/clienteAuth";
 
 type ClubPlan = {
   id: string;
@@ -88,6 +89,9 @@ export default function PublicClubPage() {
   const [email, setEmail] = useState("");
   const [cpf, setCpf] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [cep, setCep] = useState("");
+  const [endereco, setEndereco] = useState("");
+  const [clienteId, setClienteId] = useState<string | null>(null);
   const [formErr, setFormErr] = useState("");
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("credito_recorrente");
@@ -96,6 +100,15 @@ export default function PublicClubPage() {
   const [submittedRequest, setSubmittedRequest] = useState<ClubRequest | null>(null);
   const [existingClientMatched, setExistingClientMatched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const s = getClienteSession();
+    if (!s) return;
+    setClienteId(s.id);
+    if (!fullName.trim()) setFullName(s.nome);
+    if (!whatsapp.trim()) setWhatsapp(s.whatsapp);
+    if (!email.trim() && s.email) setEmail(s.email);
+  }, []);
 
   useEffect(() => {
     try {
@@ -185,6 +198,14 @@ export default function PublicClubPage() {
       setError("CPF inválido — digite os 11 dígitos do CPF.");
       return;
     }
+    if (cep.replace(/\D/g, "").length !== 8) {
+      setError("CEP inválido — digite os 8 dígitos do CEP.");
+      return;
+    }
+    if (endereco.trim().length < 5) {
+      setError("Informe o endereço completo (rua, número, bairro, cidade).");
+      return;
+    }
 
     setError(null);
     setSubmitting(true);
@@ -222,6 +243,7 @@ export default function PublicClubPage() {
       const { data, error: insertError } = await supabase
         .from("club_requests")
         .insert({
+          cliente_id: clienteId || null,
           client_id: client?.id ?? null,
           client_name: client?.name ?? fullName.trim(),
           phone: phone.trim() || whatsapp.trim(),
@@ -229,6 +251,8 @@ export default function PublicClubPage() {
           email: email.trim() || null,
           cpf: cpf.trim() || null,
           birth_date: birthDate.trim() || null,
+          cep: cep.trim() || null,
+          endereco: endereco.trim() || null,
           plan_id: selectedPlan.id,
           plan_name: selectedPlan.name,
           monthly_price: selectedPlan.monthlyPrice,
@@ -361,6 +385,14 @@ export default function PublicClubPage() {
                 <label className="block">
                   <span className="text-zinc-400">E-mail</span>
                   <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seuemail@exemplo.com" className="w-full mt-1 bg-black border border-zinc-700 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="block">
+                  <span className="text-zinc-400">CEP *</span>
+                  <input required value={cep} inputMode="numeric" maxLength={9} onChange={(e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 8); setCep(d.length > 5 ? d.slice(0, 5) + "-" + d.slice(5) : d); }} placeholder="00000-000" className="w-full mt-1 bg-black border border-zinc-700 rounded-xl px-3 py-2.5 text-sm" />
+                </label>
+                <label className="block">
+                  <span className="text-zinc-400">Endereço completo *</span>
+                  <input required value={endereco} onChange={(e) => setEndereco(e.target.value)} placeholder="Rua, número, bairro, cidade" className="w-full mt-1 bg-black border border-zinc-700 rounded-xl px-3 py-2.5 text-sm" />
                 </label>
                 <label className="block">
                   <span className="text-zinc-400">CPF *</span>
