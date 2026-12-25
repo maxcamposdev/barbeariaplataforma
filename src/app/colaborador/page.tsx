@@ -122,6 +122,7 @@ export default function ColaboradorPage() {
   const notifInitRef = useRef(false);
 
   const [activeApptId, setActiveApptId] = useState<number | null>(null);
+  const comandaRef = useRef<HTMLDivElement | null>(null);
   const [apptSvcSel, setApptSvcSel] = useState("");
   const [apptProdSel, setApptProdSel] = useState("");
 
@@ -177,6 +178,12 @@ export default function ColaboradorPage() {
     setSelectedMonth(t.slice(0, 7));
     syncAll(false, saved);
   }, []);
+
+  useEffect(() => {
+    if (activeApptId !== null && comandaRef.current) {
+      try { comandaRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+    }
+  }, [activeApptId]);
 
   useEffect(() => {
     if (!loggedBarber) return;
@@ -708,12 +715,12 @@ export default function ColaboradorPage() {
                       );
                     })}
                   </div>
-                </div>
-              </div>
-            )}
-
-            {activeAppt && canComanda && activeAppt.kind !== "bloqueio" && (
-              <div className="bg-zinc-950 border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3 text-xs overflow-hidden">
+                    {activeAppt && canComanda && activeAppt.kind !== "bloqueio" && (() => {
+                      const evAct = dayAppts.find((x) => x.id === activeAppt.id);
+                      const topPx = evAct ? Math.max(0, ((toMin(evAct.startTime) - START_HOUR * 60) / SLOT_MIN) * PX_PER_SLOT) + 2 : 2;
+                      return (
+                        <div className="absolute left-2 right-2 z-20" style={{ top: topPx }}>
+                          <div ref={comandaRef} className="bg-zinc-950 border border-[#D4AF37]/70 rounded-2xl p-4 space-y-3 text-xs shadow-2xl shadow-black/70">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-bold text-base text-[#F3D066]">Comanda — {activeAppt.startTime} · {activeAppt.clientName}</h3>
                   <button onClick={() => setActiveApptId(null)} className="text-zinc-400 hover:text-white cursor-pointer">✕</button>
@@ -754,9 +761,16 @@ export default function ColaboradorPage() {
                     <span className="flex-1 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-center">Concluído e Pago</span>
                   )}
                 </div>
-                <p className="text-[10px] text-zinc-500">A comanda fica no agendamento — a cobrança é feita pelo admin no Caixa (+ Comanda → Carregar comanda de atendimento).</p>
+                <p className="text-[10px] text-zinc-500">Comanda flutuante do agendamento — a cobrança é feita pelo admin no Caixa (+ Comanda → Carregar comanda de atendimento).</p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                </div>
               </div>
             )}
+
 
             {agendaView === "semanal" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
