@@ -32,6 +32,16 @@ type Comm = {
   paid: boolean;
 };
 
+type FolhaReportP = {
+  label: string;
+  sentAt: string;
+  conf: { name: string; usos: number; comms: number; esperado: number; registrado: number; dif: number; ok: boolean }[];
+  clubRows: { d: string; cli: string; svc: string; bar: string; val: number }[];
+  avulsoRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  prodRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  totals: { club: number; avulso: number; prod: number; geral: number };
+};
+
 type Vale = {
   id: number;
   collaborator?: string;
@@ -104,7 +114,7 @@ export default function ColaboradorPage() {
   const [comms, setComms] = useState<Comm[]>([]);
   const [vales, setVales] = useState<Vale[]>([]);
   const [storePurchases, setStorePurchases] = useState<Vale[]>([]);
-  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string }> }>({ released: {} });
+  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string; report?: FolhaReportP }> }>({ released: {} });
   const [newAlertCount, setNewAlertCount] = useState(0);
   const lastIdsRef = useRef<Set<number>>(new Set());
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
@@ -867,6 +877,53 @@ export default function ColaboradorPage() {
                 </div>
               )}
 
+              {(() => {
+                const rep = folha.released?.[folhaKey]?.report;
+                if (!rep) return null;
+                const meuNome = String(loggedBarber || "");
+                const minhaConf = rep.conf.find((b) => b.name === meuNome);
+                const meusClubRows = rep.clubRows.filter((r) => r.bar === meuNome);
+                const totalClubMeu = meusClubRows.reduce((a, b) => a + Number(b.val || 0), 0);
+                return (
+                  <div className="bg-zinc-950 border border-emerald-500/30 rounded-2xl p-4 space-y-2">
+                    <div className="flex flex-wrap justify-between items-center gap-2 pb-1 border-b border-zinc-800">
+                      <h3 className="font-bold text-emerald-300">Relatório da Folha Club — {rep.label}</h3>
+                      <span className="text-[10px] text-zinc-500">Enviado em {new Date(rep.sentAt).toLocaleString("pt-BR")}</span>
+                    </div>
+                    {minhaConf ? (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] bg-zinc-900 border border-zinc-800 px-3 py-2 rounded-lg">
+                        <span className="font-bold text-white">{minhaConf.name}</span>
+                        <span className="text-zinc-400">{minhaConf.usos} usos Club</span>
+                        <span className="text-zinc-400">Esperado R$ {minhaConf.esperado.toFixed(2)}</span>
+                        <span className="text-zinc-400">Registrado R$ {minhaConf.registrado.toFixed(2)}</span>
+                        {minhaConf.ok ? (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">Conferido ✓</span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold">Verificar (dif. R$ {Math.abs(minhaConf.dif).toFixed(2)})</span>
+                        )}
+                      </div>
+                    ) : null}
+                    <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3 space-y-1">
+                      <h5 className="text-[11px] font-bold text-[#E5C158] uppercase tracking-wide">Meus atendimentos Club ({meusClubRows.length})</h5>
+                      {meusClubRows.length === 0 ? (
+                        <p className="text-[11px] text-zinc-600">Nenhum atendimento Club no mês.</p>
+                      ) : (
+                        meusClubRows.map((r, i) => (
+                          <div key={i} className="flex flex-wrap justify-between gap-2 text-[11px] border-b border-zinc-800/60 pb-1">
+                            <span className="text-zinc-300">{String(r.d || "").slice(0, 10)} · {r.cli} · {r.svc}</span>
+                            <strong className="text-emerald-400">R$ {Number(r.val || 0).toFixed(2)}</strong>
+                          </div>
+                        ))
+                      )}
+                      <div className="flex justify-between pt-1 font-bold text-[11px] text-emerald-300">
+                        <span>Total Club do mês</span>
+                        <span>R$ {totalClubMeu.toFixed(2)}</span>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-zinc-500">Relatório enviado pelo admin — Avulsos e Produtos continuam em tempo real abaixo.</p>
+                  </div>
+                );
+              })()}
               {renderList("Club (Fechamento Mensal)", clubFechadas, "Nenhuma comissão de Club fechada disponível ainda.")}
             </div>
           );

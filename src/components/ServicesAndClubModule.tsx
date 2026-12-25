@@ -52,6 +52,16 @@ type ClubSubscription = {
   usages: ClubUsage[];
 };
 
+type FolhaReport = {
+  label: string;
+  sentAt: string;
+  conf: { name: string; usos: number; comms: number; esperado: number; registrado: number; dif: number; ok: boolean }[];
+  clubRows: { d: string; cli: string; svc: string; bar: string; val: number }[];
+  avulsoRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  prodRows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[];
+  totals: { club: number; avulso: number; prod: number; geral: number };
+};
+
 type CommissionRecord = {
   id: number;
   barber: string;
@@ -429,7 +439,7 @@ export default function ServicesAndClubModule({
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   });
-  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string }> }>(() => {
+  const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string; report?: FolhaReport }> }>(() => {
     try {
       if (typeof window === "undefined") return { released: {} };
       const raw = window.localStorage.getItem("barbearia_club_folha_v1");
@@ -445,11 +455,58 @@ export default function ServicesAndClubModule({
     return `${parts[1]}/${parts[0]}`;
   }
 
-  function releaseFolha() {
+  function releaseFolha(reenviar?: boolean) {
     const my = folhaMonth;
     if (!my) return;
     const label = monthLabel(my);
-    const next = { ...folha, released: { ...folha.released, [my]: { releasedAt: new Date().toISOString() } } };
+    const yr = Number(my.slice(0, 4));
+    const mo = Number(my.slice(5, 7));
+    const inMonthISO = (iso: string) => {
+      const d = new Date(iso);
+      return !Number.isNaN(d.getTime()) && d.getFullYear() === yr && d.getMonth() + 1 === mo;
+    };
+    const inMonthLabel = (dl: string) => {
+      const s = String(dl || "");
+      const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      if (m) return m[2] + "/" + m[3] === label;
+      return s.includes(label);
+    };
+    const clubRows: { d: string; cli: string; svc: string; bar: string; val: number }[] = [];
+    for (const sub of state.subs) {
+      for (const u of sub.usages || []) {
+        if (u.origin === "Club" && inMonthISO(u.dateISO)) {
+          clubRows.push({ d: u.dateLabel, cli: sub.clientName, svc: u.service, bar: u.barber, val: Number(u.commissionValue || 0) });
+        }
+      }
+    }
+    const clubComms = state.commissions.filter((c) => c.origin === "Club" && inMonthLabel(c.dateLabel));
+    const avulsoRows = state.commissions.filter((c) => c.origin === "Avulso" && inMonthLabel(c.dateLabel)).map((c) => ({ d: c.dateLabel, cli: c.clientName, svc: c.service, bar: c.barber, val: Number(c.amount || 0), st: c.paid ? "Pago" : "Pendente" }));
+    const prodRows = state.commissions.filter((c) => c.origin === "Produto" && inMonthLabel(c.dateLabel)).map((c) => ({ d: c.dateLabel, cli: c.clientName, svc: c.service, bar: c.barber, val: Number(c.amount || 0), st: c.paid ? "Pago" : "Pendente" }));
+    const nomes = Array.from(new Set([...clubRows.map((u) => u.bar), ...clubComms.map((c) => c.barber)]));
+    const conf = nomes.map((name) => {
+      const usosB = clubRows.filter((u) => u.bar === name);
+      const commsB = clubComms.filter((c) => c.barber === name);
+      const esperado = usosB.reduce((a, b) => a + b.val, 0);
+      const registrado = commsB.reduce((a, b) => a + Number(b.amount || 0), 0);
+      const dif = Math.round((esperado - registrado) * 100) / 100;
+      return { name, usos: usosB.length, comms: commsB.length, esperado, registrado, dif, ok: usosB.length === commsB.length && Math.abs(dif) < 0.005 };
+    });
+    const report = {
+      label,
+      sentAt: new Date().toISOString(),
+      conf,
+      clubRows,
+      avulsoRows,
+      prodRows,
+      totals: {
+        club: clubComms.reduce((a, b) => a + Number(b.amount || 0), 0),
+        avulso: avulsoRows.reduce((a, b) => a + b.val, 0),
+        prod: prodRows.reduce((a, b) => a + b.val, 0),
+        geral: 0,
+      },
+    };
+    report.totals.geral = report.totals.club + report.totals.avulso + report.totals.prod;
+    const next = { ...folha, released: { ...folha.released, [my]: { releasedAt: folha.released[my]?.releasedAt || new Date().toISOString(), report } } };
     setFolha(next);
     try {
       window.localStorage.setItem("barbearia_club_folha_v1", JSON.stringify(next));
@@ -457,8 +514,8 @@ export default function ServicesAndClubModule({
     try {
       void createClient().from("admin_notifications").insert({
         type: "folha_club",
-        title: "Folha Club liberada",
-        message: `Folha Club de ${label} liberada \u2014 comiss\u00f5es dispon\u00edveis no portal.`,
+        title: reenviar ? "Relatório de comissões reenviado" : "Folha Club liberada",
+        message: reenviar ? `Relatório de comissões de ${label} reenviado ao colaborador.` : `Folha Club de ${label} liberada \u2014 relat\u00f3rio de comiss\u00f5es dispon\u00edvel no portal.`,
         read: false,
         target_tab: "colaboradores",
       });
@@ -840,10 +897,7 @@ export default function ServicesAndClubModule({
                 ))}
               </select>
               {folha.released[folhaMonth] ? (
-                <>
-                  <span className="text-xs text-emerald-300 font-semibold">{"Liberada em " + new Date(folha.released[folhaMonth].releasedAt).toLocaleString("pt-BR")}</span>
-                  <button onClick={reopenFolha} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer">{"Reabrir m\u00eas"}</button>
-                </>
+                <span className="text-xs text-emerald-300 font-semibold">{"Liberada em " + new Date(folha.released[folhaMonth].releasedAt).toLocaleString("pt-BR")}</span>
               ) : (
                 <span className="text-[11px] text-zinc-500">{"Confira a contagem e o relat\u00f3rio abaixo antes de liberar."}</span>
               )}
@@ -1000,12 +1054,20 @@ export default function ServicesAndClubModule({
                       <button onClick={imprimir} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-bold cursor-pointer">Imprimir / PDF</button>
                     </div>
                   </div>
-                  {folha.released[folhaMonth] ? null : (
+                  {folha.released[folhaMonth] ? (
+                    <div className="pt-1 space-y-2">
+                      <p className="text-[11px] text-emerald-300">{"Relatório de " + label + " enviado ao colaborador em " + new Date(folha.released[folhaMonth].releasedAt).toLocaleString("pt-BR") + "."}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => releaseFolha(true)} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-bold cursor-pointer">Reenviar relatório atualizado</button>
+                        <button onClick={reopenFolha} className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer">Reabrir mês</button>
+                      </div>
+                    </div>
+                  ) : (
                     <div className="pt-1">
                       {naoBate > 0 && (
                         <p className="text-[11px] text-amber-300 mb-2">⚠ Contagem não bate para {naoBate} barbeiro(s) — revise antes de liberar.</p>
                       )}
-                      <button onClick={releaseFolha} className="px-4 py-2 rounded-xl bg-[#D4AF37] text-zinc-950 text-sm font-bold cursor-pointer">{"Liberar comissões de " + label + " no portal ✓"}</button>
+                      <button onClick={() => releaseFolha()} className="px-4 py-2 rounded-xl bg-[#D4AF37] text-zinc-950 text-sm font-bold cursor-pointer">{"Liberar e enviar relatório de " + label + " ao colaborador ✓"}</button>
                     </div>
                   )}
                 </div>
