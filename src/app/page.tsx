@@ -357,7 +357,7 @@ export default function Home() {
         aid = Date.now();
         void createClient().from("barbearia_cliente_agendas").update({ appt_id: aid }).eq("id", r.id);
       }
-      const stAny = loadStore() as unknown as { services?: { name: string; duration?: number }[] };
+      const stAny = loadStore() as unknown as { services?: { name: string; price: number; duration?: number }[] };
       const svc = (stAny.services || []).find((x) => x.name === r.servico);
       const dur = svc?.duration || 30;
       try {
