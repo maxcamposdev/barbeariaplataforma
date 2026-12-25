@@ -11,20 +11,30 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [remember, setRemember] = useState(true);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [info, setInfo] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPass, setNewPass] = useState("");
+  const [confPass, setConfPass] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
-    void supabase.auth.getUser().then(async ({ data }) => {
-      if (data.user) {
-        const { data: membership } = await supabase
-          .from("barbearia_members")
-          .select("role, active")
-          .eq("user_id", data.user.id)
-          .maybeSingle();
-        setAuthorized(Boolean(membership?.active && ["owner", "technical", "admin"].includes(membership.role)));
-      }
-      setChecked(true);
-    }).catch(() => setChecked(true));
+    const saved = window.localStorage.getItem("barbearia_admin_email");
+    if (saved) {
+      setEmail(saved);
+      setRemember(true);
+    }
+    if (window.location.search.includes("recovery=1")) setRecoveryMode(true);
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+    });
+    void recheckMembership().catch(() => setChecked(true));
+    return () => {
+      authSub.subscription.unsubscribe();
+    };
   }, []);
 
   async function handleLogin(e: React.FormEvent) {
@@ -50,19 +60,94 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     }
     setAuthorized(true);
     setPassword("");
+    if (remember) {
+      window.localStorage.setItem("barbearia_admin_email", email.trim().toLowerCase());
+    } else {
+      window.localStorage.removeItem("barbearia_admin_email");
+    }
   }
 
+  async function recheckMembership() {
+    const supabase = createClient();
+    const { data } = await supabase.auth.getUser();
+    if (data.user) {
+      const { data: membership } = await supabase
+        .from("barbearia_members")
+        .select("role, active")
+        .eq("user_id", data.user.id)
+        .maybeSingle();
+      setAuthorized(Boolean(membership?.active && ["owner", "technical", "admin"].includes(membership.role)));
+    } else {
+      setAuthorized(false);
+    }
+    setChecked(true);
+  }
+
+  async function handleForgot() {
+    if (!forgotEmail.trim()) {
+      setError("Digite o e-mail cadastrado para recuperar o acesso.");
+      return;
+    }
+    setError("");
+    setInfo("");
+    setBusy(true);
+    const supabase = createClient();
+    const { error: fpError } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim().toLowerCase(), {
+      redirectTo: `${window.location.origin}/admin?recovery=1`,
+    });
+    setBusy(false);
+    if (fpError) {
+      setInfo("");
+      setError("Nao foi possivel enviar o e-mail de recuperacao. Tente novamente.");
+      return;
+    }
+    setError("");
+    setInfo("Se este e-mail estiver cadastrado, voce recebera um link para definir uma nova senha. Verifique a caixa de entrada e o spam.");
+    setForgotOpen(false);
+  }
+
+  async function handleNewPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPass.length < 6) {
+      setError("A nova senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+    if (newPass !== confPass) {
+      setError("A confirmacao nao confere com a nova senha.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    const supabase = createClient();
+    const { error: upError } = await supabase.auth.updateUser({ password: newPass });
+    setBusy(false);
+    if (upError) {
+      setError("Nao foi possivel salvar a nova senha. Abra o link do e-mail novamente.");
+      return;
+    }
+    window.history.replaceState(null, "", "/admin");
+    setRecoveryMode(false);
+    setNewPass("");
+    setConfPass("");
+    await recheckMembership();
+  }
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
     setAuthorized(false);
-    setEmail("");
     setPassword("");
+    const savedEmail = window.localStorage.getItem("barbearia_admin_email");
+    if (savedEmail) {
+      setEmail(savedEmail);
+      setRemember(true);
+    } else {
+      setEmail("");
+    }
   }
 
   if (!checked) return null;
 
-  if (!authorized) {
+  if (!authorized || recoveryMode) {
     return (
       <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center px-4">
         <div className="w-full max-w-md bg-black border border-[#D4AF37]/30 rounded-2xl p-8 shadow-2xl shadow-[#D4AF37]/10">
@@ -73,7 +158,45 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
             </div>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          {recoveryMode && (
+            <form onSubmit={handleNewPassword} className="space-y-4 mb-6">
+              <p className="text-xs text-zinc-400 bg-zinc-950 border border-[#D4AF37]/30 rounded-xl px-3 py-2">
+                Defina uma nova senha para o acesso administrativo.
+              </p>
+              <div>
+                <label className="block text-sm text-zinc-300 mb-1">Nova senha</label>
+                <input
+                  required
+                  type="password"
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+              <div>
+                <label className="block text-sm text-zinc-300 mb-1">Confirmar nova senha</label>
+                <input
+                  required
+                  type="password"
+                  value={confPass}
+                  onChange={(e) => setConfPass(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+              {error && <p className="text-xs text-red-400">{error}</p>}
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3 rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                {busy ? "Salvando..." : "Salvar nova senha"}
+              </button>
+            </form>
+          )}
+
+          <form onSubmit={handleLogin} className={recoveryMode ? "hidden" : "space-y-4"}>
             <div>
               <label className="block text-sm text-zinc-300 mb-1">E-mail</label>
               <input
@@ -103,6 +226,45 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
             >
               Entrar
             </button>
+            <div className="flex items-center justify-between text-xs pt-1">
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="accent-[#D4AF37] cursor-pointer"
+                />
+                Lembrar acesso
+              </label>
+              <button
+                type="button"
+                onClick={() => { setForgotOpen((v) => !v); setInfo(""); setError(""); }}
+                className="text-[#D4AF37] hover:text-[#F3D066] font-semibold cursor-pointer"
+              >
+                Esqueci minha senha
+              </button>
+            </div>
+            {forgotOpen && (
+              <div className="border border-zinc-700 rounded-xl p-3 space-y-2 bg-zinc-950">
+                <label className="block text-xs text-zinc-300">E-mail cadastrado</label>
+                <input
+                  type="email"
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="admin@barbearia.com"
+                  className="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#D4AF37]"
+                />
+                <button
+                  type="button"
+                  onClick={handleForgot}
+                  disabled={busy}
+                  className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold py-2 rounded-lg text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? "Enviando..." : "Enviar link de recuperacao"}
+                </button>
+              </div>
+            )}
+            {info && <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">{info}</p>}
           </form>
 
           <p className="text-[11px] text-zinc-500 text-center mt-4">

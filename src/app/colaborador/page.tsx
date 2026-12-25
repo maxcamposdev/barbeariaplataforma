@@ -80,6 +80,20 @@ export default function ColaboradorPage() {
   const [loginUser, setLoginUser] = useState("");
   const [loginPass, setLoginPass] = useState("");
   const [loginErr, setLoginErr] = useState("");
+  const [rememberLogin, setRememberLogin] = useState(true);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotUser, setForgotUser] = useState("");
+  const [forgotMsg, setForgotMsg] = useState("");
+  const [forgotErr, setForgotErr] = useState("");
+  const [forgotBusy, setForgotBusy] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("barbearia_collab_remember");
+    if (saved) {
+      setLoginUser(saved);
+      setRememberLogin(true);
+    }
+  }, []);
 
   const [selectedDate, setSelectedDate] = useState("");
   const [agendaView, setAgendaView] = useState<"diaria" | "semanal" | "mensal">("diaria");
@@ -157,6 +171,37 @@ export default function ColaboradorPage() {
     };
   }, [loggedBarber]);
 
+  async function sendForgotRequest() {
+    const name = forgotUser.trim();
+    if (!name) {
+      setForgotErr("Digite seu nome ou e-mail cadastrado.");
+      return;
+    }
+    setForgotErr("");
+    setForgotBusy(true);
+    try {
+      const supabase = createClient();
+      const { error: insError } = await supabase.from("admin_notifications").insert({
+        type: "reset_senha",
+        title: "Pedido de nova senha",
+        message: `O colaborador "${name}" esqueceu a senha do portal. Defina uma nova no painel de Colaboradores.` ,
+        target_tab: "colaboradores",
+      });
+      setForgotBusy(false);
+      if (insError) {
+        setForgotMsg("");
+        setForgotErr("Nao foi possivel enviar o pedido. Avise o administrador por outro canal.");
+        return;
+      }
+      setForgotMsg("Pedido enviado! O administrador vai receber o aviso no sino e definir uma nova senha.");
+      setForgotUser("");
+    } catch {
+      setForgotBusy(false);
+      setForgotMsg("");
+      setForgotErr("Nao foi possivel enviar o pedido. Avise o administrador por outro canal.");
+    }
+  }
+
   function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     const u = loginUser.trim().toLowerCase();
@@ -180,6 +225,11 @@ export default function ColaboradorPage() {
     setLoginErr("");
     setLoggedBarber(found.name);
     window.sessionStorage.setItem(SESSION_KEY, found.name);
+    if (rememberLogin) {
+      window.localStorage.setItem("barbearia_collab_remember", u);
+    } else {
+      window.localStorage.removeItem("barbearia_collab_remember");
+    }
     syncAll(false, found.name);
   }
 
@@ -409,8 +459,47 @@ export default function ColaboradorPage() {
           >
             Entrar
           </button>
+          <div className="flex items-center justify-between text-xs">
+            <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rememberLogin}
+                onChange={(e) => setRememberLogin(e.target.checked)}
+                className="accent-[#D4AF37] cursor-pointer"
+              />
+              Lembrar acesso
+            </label>
+            <button
+              type="button"
+              onClick={() => { setForgotOpen((v) => !v); setForgotMsg(""); setForgotErr(""); }}
+              className="text-[#D4AF37] hover:text-[#F3D066] font-semibold cursor-pointer"
+            >
+              Esqueci minha senha
+            </button>
+          </div>
+          {forgotOpen && (
+            <div className="border border-[#D4AF37]/30 rounded-xl p-3 space-y-2 bg-black">
+              <span className="block text-xs text-zinc-400">Informe seu nome ou e-mail para avisar o administrador:</span>
+              <input
+                value={forgotUser}
+                onChange={(e) => setForgotUser(e.target.value)}
+                placeholder="Ex: João"
+                className="w-full bg-black border border-zinc-700 rounded-xl px-3 py-2 text-sm"
+              />
+              <button
+                type="button"
+                onClick={sendForgotRequest}
+                disabled={forgotBusy}
+                className="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {forgotBusy ? "Enviando..." : "Avisar o administrador"}
+              </button>
+              {forgotMsg && <p className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2 py-1.5">{forgotMsg}</p>}
+              {forgotErr && <p className="text-[11px] text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-2 py-1.5">{forgotErr}</p>}
+            </div>
+          )}
           <p className="text-[10px] text-zinc-500 text-center">
-            Modo teste local: use o nome do barbeiro e senha padrão <strong>1234</strong>
+            Primeiro acesso: senha definida pelo administrador (padrão: <strong>1234</strong>). Troque em Alterar senha.
           </p>
         </form>
       </main>
