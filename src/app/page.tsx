@@ -98,6 +98,13 @@ export default function Home() {
   const [suPass, setSuPass] = useState("");
   const [minhaAgenda, setMinhaAgenda] = useState<{ id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]>([]);
   const [waCodeSent, setWaCodeSent] = useState(false);
+  type V1Appt = { id: number; date: string; startTime: string; duration?: number; clientName?: string; whatsapp?: string; clientId?: string | null; barber: string; services: { name: string; price: number; duration: number }[]; status?: string };
+  const [meuAtivo, setMeuAtivo] = useState<V1Appt | null>(null);
+  const [edData, setEdData] = useState("");
+  const [edHora, setEdHora] = useState("");
+  const [edSvc, setEdSvc] = useState("");
+  const [edBarber, setEdBarber] = useState("");
+  const [edBusy, setEdBusy] = useState(false);
   const [waCode, setWaCode] = useState("");
   const [authMethod, setAuthMethod] = useState<string>("Sem cadastro");
   const [selectedService, setSelectedService] = useState("Corte Masculino");
@@ -219,6 +226,83 @@ export default function Home() {
     if (!clientName.trim() || !whatsapp.trim()) return;
     setFeedback("");
     setStep(3);
+  }
+
+  useEffect(() => {
+    void carregarMeusAppts();
+    const t = setInterval(() => void carregarMeusAppts(), 15000);
+    const onSt = () => void carregarMeusAppts();
+    try { window.addEventListener("storage", onSt); } catch {}
+    return () => { clearInterval(t); try { window.removeEventListener("storage", onSt); } catch {} };
+  }, []);
+
+  async function carregarMeusAppts() {
+    const s = getClienteSession();
+    if (!s) { setMeuAtivo(null); return; }
+    try {
+      const raw = window.localStorage.getItem("barbearia_appointments_v1");
+      const list: V1Appt[] = raw ? JSON.parse(raw) : [];
+      const waN = normalizePhone(s.whatsapp);
+      const mine = list
+        .filter((it) => (it.clientId && it.clientId === s.id) || (!it.clientId && Boolean(waN) && normalizePhone(String(it.whatsapp || "")) === waN))
+        .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+      const now = new Date();
+      const hoje = todayIso();
+      const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const off = (st?: string) => ["cancelado", "nao_compareceu", "pago"].includes(String(st || "").toLowerCase());
+      const futuro = (it: V1Appt) => it.date > hoje || (it.date === hoje && String(it.startTime || "") >= nowHM);
+      setMeuAtivo(mine.find((it) => !off(it.status) && futuro(it)) || null);
+    } catch { setMeuAtivo(null); }
+  }
+
+  async function salvarEdicao(patch: { date?: string; startTime?: string; barber?: string; addService?: string }) {
+    if (!meuAtivo || edBusy) return;
+    const msAte = new Date(meuAtivo.date + "T" + meuAtivo.startTime).getTime() - Date.now();
+    if (!(msAte > 3600000)) { setFeedback("Edições só até 1h antes do atendimento."); return; }
+    const st = loadStore();
+    const alvoDate = patch.date || meuAtivo.date;
+    const alvoTime = patch.startTime || meuAtivo.startTime;
+    const alvoBarber = patch.barber || meuAtivo.barber;
+    if (patch.date || patch.startTime) {
+      if (alvoDate < todayIso() || alvoDate > maxBookingIso()) { setFeedback("A agenda online fica aberta apenas para hoje e os próximos 6 dias."); return; }
+      const bPub = st.barbers.find((x) => x.name === alvoBarber);
+      const wd = new Date(alvoDate + "T12:00:00").getDay();
+      if (Array.isArray(bPub?.workDays) && bPub.workDays.length > 0 && !bPub.workDays.includes(wd)) { setFeedback(alvoBarber + " não atende nesse dia da semana."); return; }
+      if (bPub?.workStart && bPub?.workEnd && (alvoTime < bPub.workStart || alvoTime >= bPub.workEnd)) { setFeedback(alvoBarber + " atende de " + bPub.workStart + " às " + bPub.workEnd + "."); return; }
+      const toMin = (t: string) => { const [hh, mm] = t.split(":").map(Number); return hh * 60 + mm; };
+      const svc0 = st.services.find((x) => x.name === meuAtivo.services[0]?.name);
+      const ns = toMin(alvoTime); const ne = ns + (svc0?.duration ?? 30);
+      const rawC = window.localStorage.getItem("barbearia_appointments_v1");
+      const allC: V1Appt[] = rawC ? JSON.parse(rawC) : [];
+      const conflitou = allC.some((it) => it.id !== meuAtivo.id && it.date === alvoDate && it.barber === alvoBarber && !["cancelado", "nao_compareceu"].includes(String(it.status || "").toLowerCase()) && ns < toMin(String(it.startTime || "00:00")) + (it.duration || 30) && toMin(String(it.startTime || "00:00")) < ne);
+      if (conflitou) { setFeedback("Esse horário já está ocupado para " + alvoBarber + ". Escolha outro."); return; }
+    }
+    setEdBusy(true);
+    try {
+      const raw = window.localStorage.getItem("barbearia_appointments_v1");
+      const list: V1Appt[] = raw ? JSON.parse(raw) : [];
+      const item = list.find((x) => x.id === meuAtivo.id);
+      if (!item) { setFeedback("Agendamento não encontrado."); return; }
+      if (patch.date) item.date = patch.date;
+      if (patch.startTime) item.startTime = patch.startTime;
+      if (patch.barber) item.barber = patch.barber;
+      if (patch.addService) {
+        const svc = st.services.find((x) => x.name === patch.addService);
+        item.services = [...(item.services || []), { name: patch.addService, price: svc?.price ?? 0, duration: svc?.duration ?? 30 }];
+        item.duration = (item.duration || 30) + (svc?.duration ?? 30);
+      }
+      window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
+      void replaceSchedule(list).catch(() => {});
+      try {
+        void createClient().from("barbearia_cliente_agendas").update({ data: item.date, hora: item.startTime, barbeiro: item.barber, servico: item.services.map((x) => x.name).join(" + ") }).eq("appt_id", item.id);
+      } catch {}
+      try {
+        void createClient().from("admin_notifications").insert({ type: "agendamento_editado", title: "Agendamento editado pelo cliente", message: item.clientName + " · " + item.date + " " + item.startTime + " (" + item.barber + ")", read: false, target_tab: "agendamentos" });
+      } catch {}
+      setFeedback("Agendamento atualizado com sucesso.");
+      setEdData(""); setEdHora(""); setEdSvc(""); setEdBarber("");
+      void carregarMeusAppts();
+    } finally { setEdBusy(false); }
   }
 
   function handleBook(e: React.FormEvent) {
@@ -352,8 +436,8 @@ export default function Home() {
         if (cs) {
           void createClient()
             .from("barbearia_cliente_agendas")
-            .insert({ cliente_id: cs.id, cliente_nome: cs.nome, data: datePart || "", hora: (timePart || "").slice(0, 5), barbeiro: selectedBarber, servico: selectedService, status: "agendado" })
-            .then(() => carregarMinhaAgenda(cs.id));
+            .insert({ cliente_id: cs.id, cliente_nome: cs.nome, data: datePart || "", hora: (timePart || "").slice(0, 5), barbeiro: selectedBarber, servico: selectedService, status: "agendado", appt_id: newAppt.id })
+            .then(() => { carregarMinhaAgenda(cs.id); void carregarMeusAppts(); });
         }
       } catch {}
       void replaceSchedule(list).catch((err) => console.error("Erro ao sincronizar agenda:", err));
@@ -574,6 +658,73 @@ export default function Home() {
               </div>
             )}
 
+            {cliente && meuAtivo && (() => {
+              const agData = edData || meuAtivo.date;
+              const agBarber = edBarber || meuAtivo.barber;
+              const stNow = loadStore();
+              const bSel = stNow.barbers.find((x) => x.name === agBarber);
+              const ws = bSel?.workStart || "08:00";
+              const we = bSel?.workEnd || "20:00";
+              const toMinL = (t: string) => { const [hh, mm] = t.split(":").map(Number); return hh * 60 + mm; };
+              const rawNow = typeof window !== "undefined" ? window.localStorage.getItem("barbearia_appointments_v1") : null;
+              const allNow: V1Appt[] = rawNow ? JSON.parse(rawNow) : [];
+              const dur0 = stNow.services.find((x) => x.name === meuAtivo.services[0]?.name)?.duration ?? 30;
+              const ocupados = allNow.filter((it) => it.id !== meuAtivo.id && it.date === agData && it.barber === agBarber && !["cancelado", "nao_compareceu"].includes(String(it.status || "").toLowerCase()));
+              const listaSlots: string[] = [];
+              for (let m = toMinL(ws); m + dur0 <= toMinL(we); m += 30) {
+                const tt = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+                const conflita = ocupados.some((it) => { const s0 = toMinL(String(it.startTime || "00:00")); return toMinL(tt) < s0 + (it.duration || 30) && s0 < toMinL(tt) + dur0; });
+                if (!conflita) listaSlots.push(tt);
+              }
+              const msAte = new Date(meuAtivo.date + "T" + meuAtivo.startTime).getTime() - Date.now();
+              const editavel = msAte > 3600000;
+              return (
+                <div className="bg-zinc-900/90 border border-emerald-500/40 rounded-2xl p-5 space-y-4 shadow-2xl">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <h3 className="font-bold text-base text-emerald-300">Meu atendimento reservado</h3>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold capitalize">{String(meuAtivo.status || "agendado")}</span>
+                  </div>
+                  <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 text-sm space-y-1">
+                    <p className="text-zinc-200 font-bold">{meuAtivo.services.map((s) => s.name).join(" + ")}</p>
+                    <p className="text-zinc-400 text-xs">{meuAtivo.date.split("-").reverse().join("/")} às {meuAtivo.startTime} · {meuAtivo.barber}</p>
+                    <p className="text-zinc-500 text-[11px]">Duração: {meuAtivo.duration || 30} min</p>
+                  </div>
+                  {editavel ? (
+                    <div className="space-y-3 text-xs">
+                      <p className="text-zinc-400">Edite gratuitamente até <strong className="text-amber-300">1h antes</strong> do horário:</p>
+                      <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-2">
+                        <p className="font-bold text-zinc-300">Reagendar</p>
+                        <MiniCalendarPicker value={agData} onChange={(v: string) => { setEdData(v); setEdHora(""); }} />
+                        <select value={edHora} onChange={(e) => setEdHora(e.target.value)} className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer">
+                          <option value="">Escolher novo horário</option>
+                          {listaSlots.map((t) => (<option key={t} value={t}>{t}</option>))}
+                        </select>
+                        <button onClick={() => salvarEdicao({ date: agData, startTime: edHora })} disabled={!edHora || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Salvar reagendamento</button>
+                      </div>
+                      <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-2">
+                        <p className="font-bold text-zinc-300">Trocar profissional</p>
+                        <select value={edBarber} onChange={(e) => setEdBarber(e.target.value)} className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer">
+                          <option value="">{meuAtivo.barber} (atual)</option>
+                          {barbers.filter((b) => b !== meuAtivo.barber).map((b) => (<option key={b} value={b}>{b}</option>))}
+                        </select>
+                        <button onClick={() => salvarEdicao({ barber: edBarber })} disabled={!edBarber || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Salvar profissional</button>
+                      </div>
+                      <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-2">
+                        <p className="font-bold text-zinc-300">Adicionar serviço</p>
+                        <select value={edSvc} onChange={(e) => setEdSvc(e.target.value)} className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer">
+                          <option value="">Escolher serviço</option>
+                          {services.map((s) => (<option key={s.id} value={s.name}>{s.name} — R$ {s.price.toFixed(2)}</option>))}
+                        </select>
+                        <button onClick={() => salvarEdicao({ addService: edSvc })} disabled={!edSvc || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Adicionar à comanda</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/40 rounded-xl px-3 py-2">Edições fecham 1h antes do atendimento. Para mudanças de última hora, fale com a barbearia.</p>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Card do formulário */}
             <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 shadow-2xl">
               {/* Indicador visual de etapas */}
@@ -604,7 +755,7 @@ export default function Home() {
                 ))}
               </div>
               {/* ETAPA 1 */}
-              {cliente && step === 1 && (
+              {cliente && step === 1 && !meuAtivo && (
                 <form onSubmit={handleStep1} className="space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-zinc-300 mb-1.5">Nome completo *</label>
@@ -642,7 +793,7 @@ export default function Home() {
               )}
 
               {/* ETAPA 3 */}
-              {cliente && step === 3 && (
+              {cliente && step === 3 && !meuAtivo && (
                 <form onSubmit={handleBook} className="space-y-4">
                   <div className="text-xs text-zinc-400 bg-zinc-950/60 border border-zinc-800 rounded-xl px-4 py-2.5 flex flex-wrap justify-between gap-2">
                     <span>Cliente: <strong className="text-zinc-200">{clientName}</strong></span>
