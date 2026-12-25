@@ -19,6 +19,10 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
   const [newPass, setNewPass] = useState("");
   const [confPass, setConfPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const [passOpen, setPassOpen] = useState(false);
+  const [curPass, setCurPass] = useState("");
+  const [passMsg, setPassMsg] = useState("");
+  const [passOk, setPassOk] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
@@ -98,11 +102,11 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     setBusy(false);
     if (fpError) {
       setInfo("");
-      setError("Nao foi possivel enviar o e-mail de recuperacao. Tente novamente.");
+      setError("Não foi possível enviar o e-mail de recuperação. Tente novamente.");
       return;
     }
     setError("");
-    setInfo("Se este e-mail estiver cadastrado, voce recebera um link para definir uma nova senha. Verifique a caixa de entrada e o spam.");
+    setInfo("Se este e-mail estiver cadastrado, você receberá um link para definir uma nova senha. Verifique a caixa de entrada e o spam.");
     setForgotOpen(false);
   }
 
@@ -113,7 +117,7 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
       return;
     }
     if (newPass !== confPass) {
-      setError("A confirmacao nao confere com a nova senha.");
+      setError("A confirmação não confere com a nova senha.");
       return;
     }
     setError("");
@@ -122,7 +126,7 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     const { error: upError } = await supabase.auth.updateUser({ password: newPass });
     setBusy(false);
     if (upError) {
-      setError("Nao foi possivel salvar a nova senha. Abra o link do e-mail novamente.");
+      setError("Não foi possível salvar a nova senha. Abra o link do e-mail novamente.");
       return;
     }
     window.history.replaceState(null, "", "/admin");
@@ -131,6 +135,45 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     setConfPass("");
     await recheckMembership();
   }
+  async function changeOwnPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPass.length < 6) {
+      setPassOk(false);
+      setPassMsg("A nova senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+    if (newPass !== confPass) {
+      setPassOk(false);
+      setPassMsg("A confirmação não confere com a nova senha.");
+      return;
+    }
+    setPassMsg("");
+    setBusy(true);
+    const supabase = createClient();
+    const { data: userData } = await supabase.auth.getUser();
+    const emailNow = userData.user?.email || email;
+    const { error: checkError } = await supabase.auth.signInWithPassword({ email: emailNow, password: curPass });
+    if (checkError) {
+      setBusy(false);
+      setPassOk(false);
+      setPassMsg("Senha atual incorreta.");
+      return;
+    }
+    const { error: upError } = await supabase.auth.updateUser({ password: newPass });
+    setBusy(false);
+    if (upError) {
+      setPassOk(false);
+      setPassMsg("Não foi possível salvar a nova senha. Tente novamente.");
+      return;
+    }
+    setPassOk(true);
+    setPassMsg("Senha alterada com sucesso! Use a nova no próximo login.");
+    setCurPass("");
+    setNewPass("");
+    setConfPass("");
+    setTimeout(() => { setPassOpen(false); setPassMsg(""); }, 2500);
+  }
+
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -260,7 +303,7 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
                   disabled={busy}
                   className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold py-2 rounded-lg text-xs cursor-pointer disabled:opacity-50"
                 >
-                  {busy ? "Enviando..." : "Enviar link de recuperacao"}
+                  {busy ? "Enviando..." : "Enviar link de recuperação"}
                 </button>
               </div>
             )}
@@ -278,7 +321,13 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
   return (
     <div>
       {children}
-      <div className="fixed bottom-4 right-4 z-50">
+      <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2">
+        <button
+          onClick={() => { setPassOpen((v) => !v); setPassMsg(""); }}
+          className="bg-zinc-900 border border-zinc-700 hover:border-[#D4AF37]/60 text-zinc-300 hover:text-[#F3D066] text-xs font-semibold px-3 py-2 rounded-lg shadow-lg cursor-pointer"
+        >
+          Alterar senha
+        </button>
         <button
           onClick={handleLogout}
           className="bg-zinc-900 border border-zinc-700 hover:border-red-500/60 text-zinc-300 hover:text-red-300 text-xs font-semibold px-3 py-2 rounded-lg shadow-lg cursor-pointer"
@@ -286,6 +335,21 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
           Sair do Admin
         </button>
       </div>
+      {passOpen && (
+        <form onSubmit={changeOwnPassword} className="fixed bottom-16 right-4 z-50 w-72 bg-zinc-950 border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3 shadow-2xl">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm text-[#F3D066]">Alterar minha senha</h3>
+            <button type="button" onClick={() => setPassOpen(false)} className="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+          <input type="password" required value={curPass} onChange={(e) => setCurPass(e.target.value)} placeholder="Senha atual" className="w-full bg-black border border-zinc-700 rounded-xl px-3 py-2 text-sm" />
+          <input type="password" required value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Nova senha (mín. 6 caracteres)" className="w-full bg-black border border-zinc-700 rounded-xl px-3 py-2 text-sm" />
+          <input type="password" required value={confPass} onChange={(e) => setConfPass(e.target.value)} placeholder="Confirmar nova senha" className="w-full bg-black border border-zinc-700 rounded-xl px-3 py-2 text-sm" />
+          {passMsg && <p className={`text-[11px] ${passOk ? "text-emerald-300" : "text-red-300"}`}>{passMsg}</p>}
+          <button type="submit" disabled={busy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold text-xs cursor-pointer disabled:opacity-50">
+            {busy ? "Salvando..." : "Salvar nova senha"}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

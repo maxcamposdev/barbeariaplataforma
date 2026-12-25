@@ -190,7 +190,7 @@ export default function ColaboradorPage() {
       setForgotBusy(false);
       if (insError) {
         setForgotMsg("");
-        setForgotErr("Nao foi possivel enviar o pedido. Avise o administrador por outro canal.");
+        setForgotErr("Não foi possível enviar o pedido. Avise o administrador por outro canal.");
         return;
       }
       setForgotMsg("Pedido enviado! O administrador vai receber o aviso no sino e definir uma nova senha.");
@@ -198,7 +198,7 @@ export default function ColaboradorPage() {
     } catch {
       setForgotBusy(false);
       setForgotMsg("");
-      setForgotErr("Nao foi possivel enviar o pedido. Avise o administrador por outro canal.");
+      setForgotErr("Não foi possível enviar o pedido. Avise o administrador por outro canal.");
     }
   }
 
