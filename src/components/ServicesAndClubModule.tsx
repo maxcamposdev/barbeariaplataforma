@@ -65,6 +65,12 @@ type CommissionRecord = {
 
 const CLUB_KEY = "barbearia_club_fixed_v3";
 
+const MESES_FOLHA = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const ANOS_FOLHA = (() => {
+  const y = new Date().getFullYear();
+  return [y - 2, y - 1, y, y + 1];
+})();
+
 const DEFAULT_PLANS: ClubPlan[] = [
   { id: "barba", name: "Barba Club", description: "Serviço de barba (4 atendimentos por mês; R$ 10,00/extra).", monthlyPrice: 89.9, includedServices: ["Barba"], active: true },
   { id: "corte", name: "Corte Club", description: "Corte de cabelo (4 atendimentos por mês; R$ 10,00/extra).", monthlyPrice: 89.9, includedServices: ["Corte"], active: true },
@@ -815,19 +821,31 @@ export default function ServicesAndClubModule({
             <h4 className="font-bold text-sm text-[#E5C158]">{"Folha Club \u2014 Fechamento Mensal"}</h4>
             <p className="text-[11px] text-zinc-400">{"Contabilidade de comiss\u00f5es Club do m\u00eas. Ao liberar, os colaboradores passam a ver as comiss\u00f5es daquele m\u00eas no portal."}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="month"
-                value={folhaMonth}
-                onChange={(e) => setFolhaMonth(e.target.value)}
-                className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-100"
-              />
+              <select
+                value={Number(folhaMonth.slice(5, 7))}
+                onChange={(e) => setFolhaMonth(folhaMonth.slice(0, 4) + "-" + String(e.target.value).padStart(2, "0"))}
+                className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-100 cursor-pointer"
+              >
+                {MESES_FOLHA.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
+              </select>
+              <select
+                value={Number(folhaMonth.slice(0, 4))}
+                onChange={(e) => setFolhaMonth(String(e.target.value) + folhaMonth.slice(4))}
+                className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-zinc-100 cursor-pointer"
+              >
+                {ANOS_FOLHA.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
               {folha.released[folhaMonth] ? (
                 <>
                   <span className="text-xs text-emerald-300 font-semibold">{"Liberada em " + new Date(folha.released[folhaMonth].releasedAt).toLocaleString("pt-BR")}</span>
                   <button onClick={reopenFolha} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer">{"Reabrir m\u00eas"}</button>
                 </>
               ) : (
-                <button onClick={releaseFolha} className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-zinc-950 text-xs font-bold cursor-pointer">{"Liberar comiss\u00f5es do m\u00eas"}</button>
+                <span className="text-[11px] text-zinc-500">{"Confira a contagem e o relat\u00f3rio abaixo antes de liberar."}</span>
               )}
             </div>
             {(() => {
