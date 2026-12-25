@@ -101,3 +101,16 @@ export async function clienteEsqueci(identificador: string) {
   } catch {}
   return { ok: true };
 }
+
+export async function clienteTrocarSenha(id: string, atual: string, nova: string): Promise<ClienteAuthResult> {
+  const supabase = createClient();
+  if ((nova || "").length < 4) return { error: "A nova senha precisa ter pelo menos 4 caracteres." };
+  const { data, error } = await supabase.from("barbearia_clientes").select("senha").eq("id", id).maybeSingle();
+  if (error || !data) return { error: "Conta não encontrada." };
+  const hAtual = await hashSenha(atual);
+  if (data.senha !== hAtual && data.senha !== "plain::" + atual) return { error: "Senha atual incorreta." };
+  const hNova = await hashSenha(nova);
+  const { error: upErr } = await supabase.from("barbearia_clientes").update({ senha: hNova }).eq("id", id);
+  if (upErr) return { error: "Falha ao atualizar: " + upErr.message };
+  return {};
+}

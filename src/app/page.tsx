@@ -1,7 +1,7 @@
 "use client";
 import { createClient } from "@/lib/supabase/client";
 import { replaceSchedule } from "@/lib/supabase/sync";
-import { getClienteSession, setClienteSession, clienteLogin, clienteSignup, clienteEsqueci, type ClienteSession } from "@/lib/clienteAuth";
+import { getClienteSession, setClienteSession, clienteLogin, clienteSignup, clienteEsqueci, clienteTrocarSenha, type ClienteSession } from "@/lib/clienteAuth";
 import PWAInstallButton from "@/components/PWAInstallButton";
 import MiniCalendarPicker from "@/components/MiniCalendarPicker";
 import { loadStore, saveStore, normalizePhone } from "@/lib/store";
@@ -85,6 +85,13 @@ export default function Home() {
   const [authBusy, setAuthBusy] = useState(false);
   const [loginId, setLoginId] = useState("");
   const [loginPass, setLoginPass] = useState("");
+  const [lembrarAcesso, setLembrarAcesso] = useState(false);
+  const [cpOpen, setCpOpen] = useState(false);
+  const [cpAtual, setCpAtual] = useState("");
+  const [cpNova, setCpNova] = useState("");
+  const [cpConf, setCpConf] = useState("");
+  const [cpErr, setCpErr] = useState("");
+  const [cpBusy, setCpBusy] = useState(false);
   const [suName, setSuName] = useState("");
   const [suWhats, setSuWhats] = useState("");
   const [suEmail, setSuEmail] = useState("");
@@ -118,6 +125,9 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    let storedId = "";
+    try { storedId = window.localStorage.getItem("barbearia_cliente_lembrar") || ""; } catch {}
+    if (storedId) { setLoginId(storedId); setLembrarAcesso(true); }
     const s = getClienteSession();
     if (!s) return;
     setCliente(s);
@@ -144,7 +154,11 @@ export default function Home() {
     if (authBusy) return;
     setAuthErr("");
     setAuthBusy(true);
-    const r = await clienteLogin(loginId, loginPass);
+    const r = await clienteLogin(loginId, loginPass, lembrarAcesso);
+    try {
+      if (r.session && lembrarAcesso) window.localStorage.setItem("barbearia_cliente_lembrar", loginId.trim());
+      else if (!lembrarAcesso) window.localStorage.removeItem("barbearia_cliente_lembrar");
+    } catch {}
     setAuthBusy(false);
     if (r.error || !r.session) { setAuthErr(r.error || "Nao foi possivel entrar."); return; }
     setCliente(r.session);
@@ -159,7 +173,11 @@ export default function Home() {
     if (authBusy) return;
     setAuthErr("");
     setAuthBusy(true);
-    const r = await clienteSignup(suName, suWhats, suEmail, suPass);
+    const r = await clienteSignup(suName, suWhats, suEmail, suPass, lembrarAcesso);
+    try {
+      if (r.session && lembrarAcesso) window.localStorage.setItem("barbearia_cliente_lembrar", suWhats.trim());
+      else if (!lembrarAcesso) window.localStorage.removeItem("barbearia_cliente_lembrar");
+    } catch {}
     setAuthBusy(false);
     if (r.error || !r.session) { setAuthErr(r.error || "Nao foi possivel criar a conta."); return; }
     setCliente(r.session);
@@ -173,6 +191,20 @@ export default function Home() {
     if (!loginId.trim()) { setAuthErr("Digite seu WhatsApp ou e-mail para o admin localizar sua conta."); return; }
     await clienteEsqueci(loginId.trim());
     setAuthErr("Pedido enviado — fale com o admin da barbearia para receber a nova senha.");
+  }
+
+  async function handleTrocarSenha(e: React.FormEvent) {
+    e.preventDefault();
+    if (cpBusy || !cliente) return;
+    if (cpNova !== cpConf) { setCpErr("As novas senhas não conferem."); return; }
+    setCpErr("");
+    setCpBusy(true);
+    const r = await clienteTrocarSenha(cliente.id, cpAtual, cpNova);
+    setCpBusy(false);
+    if (r.error) { setCpErr(r.error); return; }
+    setCpOpen(false);
+    setCpAtual(""); setCpNova(""); setCpConf("");
+    setFeedback("Senha alterada com sucesso.");
   }
 
   function handleLogout() {
@@ -467,6 +499,10 @@ export default function Home() {
                       <span className="text-sm text-zinc-300">Senha</span>
                       <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Sua senha" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25 transition" />
                     </label>
+                    <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                      <input type="checkbox" checked={lembrarAcesso} onChange={(e) => setLembrarAcesso(e.target.checked)} className="accent-[#D4AF37] w-4 h-4" />
+                      Lembrar acesso neste dispositivo
+                    </label>
                     <button type="submit" disabled={authBusy} className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-[#D4AF37]/20 cursor-pointer disabled:opacity-60">
                       {authBusy ? "Entrando..." : "Entrar →"}
                     </button>
@@ -490,6 +526,10 @@ export default function Home() {
                       <span className="text-sm text-zinc-300">Senha *</span>
                       <input required type="password" value={suPass} onChange={(e) => setSuPass(e.target.value)} placeholder="Mínimo 4 caracteres" className="w-full mt-1 bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#D4AF37] transition" />
                     </label>
+                    <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                      <input type="checkbox" checked={lembrarAcesso} onChange={(e) => setLembrarAcesso(e.target.checked)} className="accent-[#D4AF37] w-4 h-4" />
+                      Lembrar acesso neste dispositivo
+                    </label>
                     <button type="submit" disabled={authBusy} className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-[#D4AF37]/20 cursor-pointer disabled:opacity-60">
                       {authBusy ? "Criando conta..." : "Criar conta e agendar →"}
                     </button>
@@ -502,8 +542,24 @@ export default function Home() {
             {cliente && (
               <div className="bg-zinc-950/60 border border-[#D4AF37]/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-zinc-200">Olá, <strong className="text-[#F3D066]">{cliente.nome}</strong> · {cliente.whatsapp}</p>
-                <button type="button" onClick={handleLogout} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Trocar conta</button>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => { setCpOpen((v) => !v); setCpErr(""); }} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Alterar senha</button>
+                  <button type="button" onClick={handleLogout} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Trocar conta</button>
+                </div>
               </div>
+            )}
+
+            {cliente && cpOpen && (
+              <form onSubmit={handleTrocarSenha} className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 space-y-3">
+                <h3 className="font-bold text-sm text-[#E5C158]">Alterar minha senha</h3>
+                {cpErr && <div className="rounded-xl bg-red-500/10 border border-red-500/40 px-3 py-2 text-xs text-red-300">{cpErr}</div>}
+                <input required type="password" value={cpAtual} onChange={(e) => setCpAtual(e.target.value)} placeholder="Senha atual" className="w-full bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm" />
+                <input required type="password" value={cpNova} onChange={(e) => setCpNova(e.target.value)} placeholder="Nova senha (mínimo 4 caracteres)" className="w-full bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm" />
+                <input required type="password" value={cpConf} onChange={(e) => setCpConf(e.target.value)} placeholder="Confirmar nova senha" className="w-full bg-zinc-950/70 border border-zinc-700 rounded-xl px-4 py-3 text-sm" />
+                <button type="submit" disabled={cpBusy} className="w-full bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#F3D066] text-zinc-950 font-bold py-3 rounded-xl cursor-pointer disabled:opacity-60">
+                  {cpBusy ? "Salvando..." : "Salvar nova senha"}
+                </button>
+              </form>
             )}
 
             {cliente && minhaAgenda.length > 0 && (
@@ -651,7 +707,7 @@ export default function Home() {
                       <span className="text-xs text-zinc-400">
                         Horário selecionado: <strong className="text-[#F3D066]">{dateTime.split("T")[1] || "escolha abaixo"}</strong>
                       </span>
-                      <span className="text-xs text-zinc-500">Agenda aberta: {todayIso()} até {maxBookingIso()}</span>
+                      <span className="text-xs text-zinc-500">Agenda aberta: {todayIso().split("-").reverse().join("/")} até {maxBookingIso().split("-").reverse().join("/")}</span>
                     </div>
                     <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 pt-1">
                       {(() => {
