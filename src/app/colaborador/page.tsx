@@ -880,15 +880,30 @@ export default function ColaboradorPage() {
             <div className="space-y-3">
               <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[#E5C158]">Registros Mensais</span>
-                <label className="flex items-center gap-2">
-                  <span className="text-zinc-400">Mês / Ano:</span>
-                  <input
-                    type="month"
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#F3D066]"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-zinc-300 font-bold">Período:</span>
+                  <select
+                    value={Number((selectedMonth || "2026-12").slice(5, 7))}
+                    onChange={(e) => setSelectedMonth((selectedMonth || "2026-12").slice(0, 4) + "-" + String(e.target.value).padStart(2, "0"))}
+                    className="bg-zinc-900 border-2 border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#F3D066] cursor-pointer"
+                  >
+                    {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => (
+                      <option key={m} value={i + 1}>{m}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={Number((selectedMonth || "2026-12").slice(0, 4))}
+                    onChange={(e) => setSelectedMonth(String(e.target.value) + (selectedMonth || "2026-12").slice(4))}
+                    className="bg-zinc-900 border-2 border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#F3D066] cursor-pointer"
+                  >
+                    {(() => {
+                      const yA = new Date().getFullYear();
+                      return [yA - 2, yA - 1, yA, yA + 1];
+                    })().map((a) => (
+                      <option key={a} value={a}>{a}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3"><p className="text-zinc-400">Atend. Avulsos</p><p className="text-base font-extrabold text-[#F3D066]">{money(sum(atendAppts))}</p></div>

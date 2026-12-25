@@ -98,7 +98,7 @@ export default function Home() {
   const [suPass, setSuPass] = useState("");
   const [minhaAgenda, setMinhaAgenda] = useState<{ id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]>([]);
   const [waCodeSent, setWaCodeSent] = useState(false);
-  type V1Appt = { id: number; date: string; startTime: string; duration?: number; clientName?: string; whatsapp?: string; clientId?: string | null; barber: string; services: { name: string; price: number; duration: number }[]; status?: string };
+  type V1Appt = { id: number; date: string; startTime: string; duration: number; clientName?: string; whatsapp?: string; clientId?: string | null; barber: string; services: { name: string; price: number; duration: number }[]; status?: string };
   const [meuAtivo, setMeuAtivo] = useState<V1Appt | null>(null);
   const [edData, setEdData] = useState("");
   const [edHora, setEdHora] = useState("");
@@ -291,8 +291,9 @@ export default function Home() {
         item.services = [...(item.services || []), { name: patch.addService, price: svc?.price ?? 0, duration: svc?.duration ?? 30 }];
         item.duration = (item.duration || 30) + (svc?.duration ?? 30);
       }
-      window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
-      void replaceSchedule(list).catch(() => {});
+      const listNorm = list.map((x) => ({ ...x, duration: x.duration || 30 }));
+      window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(listNorm));
+      void replaceSchedule(listNorm).catch(() => {});
       try {
         void createClient().from("barbearia_cliente_agendas").update({ data: item.date, hora: item.startTime, barbeiro: item.barber, servico: item.services.map((x) => x.name).join(" + ") }).eq("appt_id", item.id);
       } catch {}
