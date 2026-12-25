@@ -309,7 +309,7 @@ export default function Home() {
         setMeuAtivo(null);
         return;
       }
-      const at: V1Appt = { id: aid, rowId: r.id, apptId: r.appt_id, date: r.data, startTime: (r.hora || "").slice(0, 5), duration: dur, barber: r.barbeiro, service: r.servico, clientName: s.nome, whatsapp: s.whatsapp, clientId: s.id };
+      const at: V1Appt = { id: aid, rowId: r.id, apptId: r.appt_id, date: r.data, startTime: (r.hora || "").slice(0, 5), duration: dur, barber: r.barbeiro, services: [{ name: r.servico, price: svc?.price ?? 0, duration: dur }], clientName: s.nome, whatsapp: s.whatsapp, clientId: s.id };
       try {
         const raw = window.localStorage.getItem("barbearia_appointments_v1");
         const list: V1Appt[] = raw ? JSON.parse(raw) : [];
