@@ -850,25 +850,164 @@ export default function ServicesAndClubModule({
             </div>
             {(() => {
               const label = monthLabel(folhaMonth);
-              const clubMonth = state.commissions.filter((c) => c.origin === "Club" && String(c.dateLabel || "").includes(label));
-              if (clubMonth.length === 0) return <p className="text-xs text-zinc-500">{"Nenhuma comiss\u00e3o Club registrada em " + label}.</p>;
-              const porBarber: Record<string, number> = {};
-              for (const c of clubMonth) {
-                porBarber[c.barber] = (porBarber[c.barber] || 0) + c.amount;
+              const yr = Number(folhaMonth.slice(0, 4));
+              const mo = Number(folhaMonth.slice(5, 7));
+              const inMonthISO = (iso: string) => {
+                const d = new Date(iso);
+                return !Number.isNaN(d.getTime()) && d.getFullYear() === yr && d.getMonth() + 1 === mo;
+              };
+              const inMonthLabel = (dl: string) => {
+                const s = String(dl || "");
+                const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+                if (m) return m[2] + "/" + m[3] === label;
+                return s.includes(label);
+              };
+              const clubUsages: { d: string; cli: string; svc: string; bar: string; val: number }[] = [];
+              for (const sub of state.subs) {
+                for (const u of sub.usages || []) {
+                  if (u.origin === "Club" && inMonthISO(u.dateISO)) {
+                    clubUsages.push({ d: u.dateLabel, cli: sub.clientName, svc: u.service, bar: u.barber, val: Number(u.commissionValue || 0) });
+                  }
+                }
               }
-              const total = clubMonth.reduce((a, b) => a + b.amount, 0);
+              const clubComms = state.commissions.filter((c) => c.origin === "Club" && inMonthLabel(c.dateLabel));
+              const avulsoComms = state.commissions.filter((c) => c.origin === "Avulso" && inMonthLabel(c.dateLabel));
+              const prodComms = state.commissions.filter((c) => c.origin === "Produto" && inMonthLabel(c.dateLabel));
+              const comRow = (c: CommissionRecord) => ({ d: c.dateLabel, cli: c.clientName, svc: c.service, bar: c.barber, val: Number(c.amount || 0), st: c.paid ? "Pago" : "Pendente" });
+              const avulsoRows = avulsoComms.map(comRow);
+              const prodRows = prodComms.map(comRow);
+              const nomes = Array.from(new Set([...clubUsages.map((u) => u.bar), ...clubComms.map((c) => c.barber), ...avulsoRows.map((r) => r.bar), ...prodRows.map((r) => r.bar)]));
+              const conf = nomes.map((name) => {
+                const usosB = clubUsages.filter((u) => u.bar === name);
+                const commsB = clubComms.filter((c) => c.barber === name);
+                const esperado = usosB.reduce((a, b) => a + b.val, 0);
+                const registrado = commsB.reduce((a, b) => a + Number(b.amount || 0), 0);
+                const dif = Math.round((esperado - registrado) * 100) / 100;
+                return { name, usos: usosB.length, comms: commsB.length, esperado, registrado, dif, ok: usosB.length === commsB.length && Math.abs(dif) < 0.005 };
+              });
+              const naoBate = conf.filter((b) => !b.ok).length;
+              const totalClubReg = clubComms.reduce((a, b) => a + Number(b.amount || 0), 0);
+              const totalAvulso = avulsoRows.reduce((a, b) => a + b.val, 0);
+              const totalProd = prodRows.reduce((a, b) => a + b.val, 0);
+              const totalGeralF = totalClubReg + totalAvulso + totalProd;
+              const listaDetalhe = (titulo: string, rows: { d: string; cli: string; svc: string; bar: string; val: number; st?: string }[], cor: string) => (
+                <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-1">
+                  <h5 className="text-[11px] font-bold text-[#E5C158] uppercase tracking-wide">{titulo + " (" + rows.length + ")"}</h5>
+                  {rows.length === 0 ? (
+                    <p className="text-[11px] text-zinc-600">Nenhum registro no mês.</p>
+                  ) : (
+                    rows.map((r, i) => (
+                      <div key={i} className="flex flex-wrap justify-between gap-2 text-[11px] border-b border-zinc-800/60 pb-1">
+                        <span className="text-zinc-300">{String(r.d || "").slice(0, 10)} · {r.cli} · {r.svc} · <strong>{r.bar}</strong>{r.st ? " · " + r.st : ""}</span>
+                        <strong className={cor}>R$ {r.val.toFixed(2)}</strong>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+              const csvRows = () => {
+                const rows: string[][] = [["Origem", "Data", "Cliente", "Serviço", "Barbeiro", "Valor (R$)", "Status"]];
+                for (const u of clubUsages) rows.push(["Club", u.d, u.cli, u.svc, u.bar, u.val.toFixed(2), "Fechado na folha"]);
+                for (const r of avulsoRows) rows.push(["Avulso", r.d, r.cli, r.svc, r.bar, r.val.toFixed(2), r.st || ""]);
+                for (const r of prodRows) rows.push(["Produto", r.d, r.cli, r.svc, r.bar, r.val.toFixed(2), r.st || ""]);
+                return rows;
+              };
+              const baixarCSV = () => {
+                try {
+                  const csv = csvRows().map((r) => r.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(";")).join("\n");
+                  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(blob);
+                  a.download = "folha_club_" + folhaMonth + ".csv";
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(a.href);
+                } catch {}
+              };
+              const imprimir = () => {
+                try {
+                  const esc = (s: unknown) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                  const tr = (cells: string[], head = false) => "<tr>" + cells.map((c) => (head ? "<th>" + esc(c) + "</th>" : "<td>" + esc(c) + "</td>")).join("") + "</tr>";
+                  const L: string[] = [];
+                  L.push('<html><head><meta charset="utf-8"><title>Folha Club ' + esc(label) + '</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#111}h1{font-size:18px}h2{font-size:13px;margin-top:16px}table{border-collapse:collapse;width:100%;margin-top:6px}th,td{border:1px solid #999;padding:4px 6px;font-size:11px;text-align:left}th{background:#eee}.tot{font-weight:bold;margin-top:14px}</style></head><body>');
+                  L.push("<h1>Folha Club — " + esc(label) + "</h1>");
+                  L.push("<h2>Conferência da contagem</h2>");
+                  L.push("<table><tbody>");
+                  L.push(tr(["Barbeiro", "Usos Club", "Comissões registradas", "Esperado (R$)", "Registrado (R$)", "Diferença (R$)", "Status"], true));
+                  for (const b of conf) L.push(tr([b.name, String(b.usos), String(b.comms), b.esperado.toFixed(2), b.registrado.toFixed(2), b.dif.toFixed(2), b.ok ? "BATE ✓" : "NAO BATE ✗"]));
+                  L.push("</tbody></table>");
+                  L.push("<h2>Atendimentos Club (" + clubUsages.length + ")</h2>");
+                  L.push("<table><tbody>");
+                  L.push(tr(["Data", "Cliente", "Serviço", "Barbeiro", "Valor (R$)"], true));
+                  for (const u of clubUsages) L.push(tr([u.d, u.cli, u.svc, u.bar, u.val.toFixed(2)]));
+                  L.push("</tbody></table>");
+                  L.push("<h2>Comissões Avulsas (" + avulsoRows.length + ")</h2>");
+                  L.push("<table><tbody>");
+                  L.push(tr(["Data", "Cliente", "Serviço", "Barbeiro", "Valor (R$)", "Status"], true));
+                  for (const r of avulsoRows) L.push(tr([r.d, r.cli, r.svc, r.bar, r.val.toFixed(2), r.st || ""]));
+                  L.push("</tbody></table>");
+                  L.push("<h2>Produtos vendidos (" + prodRows.length + ")</h2>");
+                  L.push("<table><tbody>");
+                  L.push(tr(["Data", "Cliente", "Produto", "Barbeiro", "Valor (R$)", "Status"], true));
+                  for (const r of prodRows) L.push(tr([r.d, r.cli, r.svc, r.bar, r.val.toFixed(2), r.st || ""]));
+                  L.push("</tbody></table>");
+                  L.push('<p class="tot">Totais de ' + esc(label) + " — Club: R$ " + totalClubReg.toFixed(2) + " | Avulso: R$ " + totalAvulso.toFixed(2) + " | Produtos: R$ " + totalProd.toFixed(2) + " | Geral: R$ " + totalGeralF.toFixed(2) + "</p>");
+                  L.push("</body></html>");
+                  const w = window.open("", "_blank");
+                  if (!w) return;
+                  w.document.write(L.join(""));
+                  w.document.close();
+                  w.focus();
+                  w.print();
+                } catch {}
+              };
+              if (conf.length === 0) return <p className="text-xs text-zinc-500">{"Nenhuma movimentação registrada em " + label + "."}</p>;
               return (
-                <div className="space-y-1 text-xs">
-                  {Object.keys(porBarber).map((name) => (
-                    <div key={name} className="flex justify-between bg-zinc-950/60 border border-zinc-800 px-3 py-1.5 rounded-lg">
-                      <span>{name}</span>
-                      <strong className="text-emerald-400">{"R$ " + porBarber[name].toFixed(2)}</strong>
-                    </div>
-                  ))}
-                  <div className="flex justify-between px-3 py-1.5 font-bold text-[#F3D066]">
-                    <span>{"Total Club " + label}</span>
-                    <span>{"R$ " + total.toFixed(2)}</span>
+                <div className="space-y-3">
+                  <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-1.5">
+                    <h5 className="text-[11px] font-bold text-[#E5C158] uppercase tracking-wide">Conferência da contagem</h5>
+                    {conf.map((b) => (
+                      <div key={b.name} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-zinc-900 border border-zinc-800 px-3 py-2 rounded-lg">
+                        <span className="font-bold text-white">{b.name}</span>
+                        <div className="flex flex-wrap items-center gap-2 text-zinc-400">
+                          <span>{b.usos} usos Club</span>
+                          <span>Esperado R$ {b.esperado.toFixed(2)}</span>
+                          <span>Registrado R$ {b.registrado.toFixed(2)} ({b.comms} comiss.)</span>
+                          {b.ok ? (
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">Bate ✓</span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-300 font-bold">Não bate ✗ (dif. R$ {Math.abs(b.dif).toFixed(2)})</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
+                  <div className="grid sm:grid-cols-1 lg:grid-cols-3 gap-3">
+                    {listaDetalhe("Atendimentos Club", clubUsages, "text-emerald-400")}
+                    {listaDetalhe("Comissões Avulsas", avulsoRows, "text-amber-300")}
+                    {listaDetalhe("Produtos Vendidos", prodRows, "text-sky-300")}
+                  </div>
+                  <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
+                    <div className="flex flex-wrap gap-2 text-zinc-400">
+                      <span>Club: <strong className="text-emerald-400">R$ {totalClubReg.toFixed(2)}</strong></span>
+                      <span>Avulso: <strong className="text-amber-300">R$ {totalAvulso.toFixed(2)}</strong></span>
+                      <span>Produtos: <strong className="text-sky-300">R$ {totalProd.toFixed(2)}</strong></span>
+                      <span>Geral: <strong className="text-[#F3D066]">R$ {totalGeralF.toFixed(2)}</strong></span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={baixarCSV} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-bold cursor-pointer">Baixar CSV</button>
+                      <button onClick={imprimir} className="px-3 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-bold cursor-pointer">Imprimir / PDF</button>
+                    </div>
+                  </div>
+                  {folha.released[folhaMonth] ? null : (
+                    <div className="pt-1">
+                      {naoBate > 0 && (
+                        <p className="text-[11px] text-amber-300 mb-2">⚠ Contagem não bate para {naoBate} barbeiro(s) — revise antes de liberar.</p>
+                      )}
+                      <button onClick={releaseFolha} className="px-4 py-2 rounded-xl bg-[#D4AF37] text-zinc-950 text-sm font-bold cursor-pointer">{"Liberar comissões de " + label + " no portal ✓"}</button>
+                    </div>
+                  )}
                 </div>
               );
             })()}
