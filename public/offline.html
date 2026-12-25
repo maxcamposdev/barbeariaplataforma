@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#453413">
+  <title>Sem conexão | Barbearia</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #fff;
+      color: #242424;
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+    main { max-width: 360px; }
+    img { width: 120px; height: 120px; object-fit: contain; }
+    h1 { font-size: 24px; margin: 20px 0 10px; }
+    p { line-height: 1.6; color: #666; }
+    button {
+      margin-top: 16px;
+      padding: 13px 22px;
+      border: 0;
+      border-radius: 8px;
+      background: #453413;
+      color: white;
+      font-size: 15px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icons/icon-192.png" alt="Barbearia">
+    <h1>Você está sem conexão</h1>
+    <p>Verifique sua internet para continuar utilizando o aplicativo da Barbearia.</p>
+    <button onclick="location.reload()">Tentar novamente</button>
+  </main>
+</body>
+</html>
