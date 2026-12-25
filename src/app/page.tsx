@@ -98,7 +98,7 @@ export default function Home() {
   const [suPass, setSuPass] = useState("");
   const [minhaAgenda, setMinhaAgenda] = useState<{ id: string; data: string | null; hora: string | null; barbeiro: string | null; servico: string | null; status: string | null }[]>([]);
   const [waCodeSent, setWaCodeSent] = useState(false);
-  type V1Appt = { id: number; date: string; startTime: string; duration: number; clientName?: string; whatsapp?: string; clientId?: string | null; barber: string; services: { name: string; price: number; duration: number }[]; status?: string };
+  type V1Appt = { id: number; date: string; startTime: string; duration: number; clientName?: string; whatsapp?: string; clientId?: string | null; rowId?: string | number; apptId?: string | number | null; barber: string; services: { name: string; price: number; duration: number }[]; status?: string };
   const [meuAtivo, setMeuAtivo] = useState<V1Appt | null>(null);
   const [edData, setEdData] = useState("");
   const [edHora, setEdHora] = useState("");
@@ -282,18 +282,44 @@ export default function Home() {
     const s = getClienteSession();
     if (!s) { setMeuAtivo(null); return; }
     try {
-      const raw = window.localStorage.getItem("barbearia_appointments_v1");
-      const list: V1Appt[] = raw ? JSON.parse(raw) : [];
-      const waN = normalizePhone(s.whatsapp);
-      const mine = list
-        .filter((it) => (it.clientId && it.clientId === s.id) || (!it.clientId && Boolean(waN) && normalizePhone(String(it.whatsapp || "")) === waN))
-        .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
-      const now = new Date();
-      const hoje = todayIso();
-      const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      const off = (st?: string) => ["cancelado", "nao_compareceu", "pago"].includes(String(st || "").toLowerCase());
-      const futuro = (it: V1Appt) => it.date > hoje || (it.date === hoje && String(it.startTime || "") >= nowHM);
-      setMeuAtivo(mine.find((it) => !off(it.status) && futuro(it)) || null);
+      const { data } = await createClient()
+        .from("barbearia_cliente_agendas")
+        .select("id,appt_id,data,hora,barbeiro,servico,status")
+        .eq("cliente_id", s.id)
+        .eq("status", "agendado")
+        .order("data", { ascending: true })
+        .order("hora", { ascending: true })
+        .limit(1);
+      if (!data || data.length === 0) { setMeuAtivo(null); return; }
+      const r = data[0] as { id: string | number; appt_id: string | number | null; data: string; hora: string; barbeiro: string; servico: string };
+      let aid = typeof r.appt_id === "number" ? r.appt_id : 0;
+      if (!aid) {
+        aid = Date.now();
+        void createClient().from("barbearia_cliente_agendas").update({ appt_id: aid }).eq("id", r.id);
+      }
+      const stAny = loadStore() as unknown as { services?: { name: string; duration?: number }[] };
+      const svc = (stAny.services || []).find((x) => x.name === r.servico);
+      const dur = svc?.duration || 30;
+      const fim = new Date(r.data + "T" + (r.hora || "00:00").slice(0, 5) + ":00");
+      const fimMs = isNaN(fim.getTime()) ? 0 : fim.getTime() + dur * 60000;
+      if (fimMs && Date.now() > fimMs + 12 * 3600 * 1000) {
+        void createClient().from("barbearia_cliente_agendas").update({ status: "nao_compareceu" }).eq("id", r.id);
+        void createClient().from("admin_notifications").insert({ type: "falta_cliente", title: "Falta automatica", message: s.nome + " nao compareceu ao atendimento de " + r.data.split("-").reverse().join("/") + " as " + (r.hora || "").slice(0, 5) + " (" + r.servico + "). Avaliar multa/justificativa." });
+        void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: s.id, title: "Falta registrada", message: "O atendimento de " + r.data.split("-").reverse().join("/") + " foi encerrado automaticamente por nao comparecimento. Fale com a recepcao.", read: false });
+        setMeuAtivo(null);
+        return;
+      }
+      const at: V1Appt = { id: aid, rowId: r.id, apptId: r.appt_id, date: r.data, startTime: (r.hora || "").slice(0, 5), duration: dur, barber: r.barbeiro, service: r.servico, clientName: s.nome, whatsapp: s.whatsapp, clientId: s.id };
+      try {
+        const raw = window.localStorage.getItem("barbearia_appointments_v1");
+        const list: V1Appt[] = raw ? JSON.parse(raw) : [];
+        if (!list.some((x) => x.id === aid)) {
+          list.unshift(at);
+          window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
+          void replaceSchedule(list).catch(() => {});
+        }
+      } catch {}
+      setMeuAtivo(at);
     } catch { setMeuAtivo(null); }
   }
 
@@ -704,6 +730,21 @@ export default function Home() {
                 )}
               </div>
             )}
+
+            {cliente && (() => {
+              const invLink = typeof window !== "undefined" ? window.location.origin : "";
+              const invMsg = "Conheca e agende seu horario na Barbearia! " + invLink;
+              return (
+                <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-2">
+                  <h3 className="font-bold text-sm text-[#E5C158]">Convide um amigo</h3>
+                  <p className="text-xs text-zinc-400">Compartilhe o link da agenda: quem abrir pode criar a conta e agendar direto.</p>
+                  <div className="flex gap-2">
+                    <a href={"https://wa.me/?text=" + encodeURIComponent(invMsg)} target="_blank" rel="noreferrer" className="flex-1 text-center bg-green-600 hover:bg-green-500 text-white text-xs font-bold rounded-xl px-3 py-2">Enviar pelo WhatsApp</a>
+                    <button type="button" onClick={() => { try { void navigator.clipboard.writeText(invLink); } catch {} }} className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-bold rounded-xl px-3 py-2">Copiar link</button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {cliente && cpOpen && (
               <form onSubmit={handleTrocarSenha} className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 space-y-3">
