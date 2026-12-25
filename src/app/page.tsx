@@ -109,6 +109,12 @@ export default function Home() {
   const [notifList, setNotifList] = useState<ClienteNotif[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const notifUnread = notifList.filter((n) => !n.read).length;
+  type MeuClubRow = { id: string; plan_name: string; monthly_price: number; months_covered: number; payment_method: string; status: string; created_at: string };
+  const [meuClub, setMeuClub] = useState<MeuClubRow | null>(null);
+  const [clubCortes, setClubCortes] = useState(0);
+  const [clubPanel, setClubPanel] = useState(false);
+  const [conviteClub, setConviteClub] = useState(false);
+  const [edProd, setEdProd] = useState("");
   const [waCode, setWaCode] = useState("");
   const [authMethod, setAuthMethod] = useState<string>("Sem cadastro");
   const [selectedService, setSelectedService] = useState("Corte Masculino");
@@ -186,7 +192,8 @@ export default function Home() {
     const s = getClienteSession();
     if (!s) return;
     void carregarNotifs(s.id);
-    const t = setInterval(() => void carregarNotifs(s.id), 20000);
+    void carregarMeuClub();
+    const t = setInterval(() => { void carregarNotifs(s.id); void carregarMeuClub(); }, 20000);
     try {
       const ch = createClient()
         .channel("cliente-notificacoes-v1")
@@ -196,7 +203,60 @@ export default function Home() {
         .subscribe();
       return () => { try { void createClient().removeChannel(ch); } catch {} clearInterval(t); };
     } catch { return () => clearInterval(t); }
-  }, []);
+  }, [cliente]);
+
+  async function carregarMeuClub() {
+    const s = getClienteSession();
+    if (!s) { setMeuClub(null); return; }
+    try {
+      const { data } = await createClient()
+        .from("club_requests")
+        .select("id,plan_name,monthly_price,months_covered,payment_method,status,created_at")
+        .eq("cliente_id", s.id)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      const r = (data || [])[0] as MeuClubRow | undefined;
+      if (r && !["cancelado", "recusado", "expirado", "inativo"].includes(String(r.status || "").toLowerCase())) setMeuClub(r);
+      else setMeuClub(null);
+      const agora = new Date();
+      const pref = agora.getFullYear() + "-" + String(agora.getMonth() + 1).padStart(2, "0");
+      const { data: ags } = await createClient()
+        .from("barbearia_cliente_agendas")
+        .select("status,data")
+        .eq("cliente_id", s.id)
+        .gte("data", pref + "-01")
+        .lte("data", pref + "-31");
+      const usados = (ags || []).filter((x) => ["pago", "nao_compareceu"].includes(String((x as { status?: string }).status || "").toLowerCase())).length;
+      setClubCortes(usados);
+    } catch { setMeuClub(null); }
+  }
+
+  function precoMulta(): number {
+    const st = loadStore() as unknown as { services?: { name: string; price: number }[]; settings?: { multaFaltas?: number } };
+    const override = st.settings?.multaFaltas;
+    if (typeof override === "number" && override > 0) return override;
+    const svcs = st.services || [];
+    const base = svcs.find((x) => x.name === "Corte") || svcs.find((x) => x.name === "Barba");
+    return base ? Math.round(base.price * 50) / 100 : 17.5;
+  }
+
+  useEffect(() => {
+    if (!meuAtivo) return;
+    const msA = new Date(meuAtivo.date + "T" + meuAtivo.startTime).getTime() - Date.now();
+    if (msA <= 0) return;
+    const s = getClienteSession();
+    if (!s) return;
+    const k2 = "barbearia_aviso2h_" + meuAtivo.id;
+    if (msA <= 2 * 3600 * 1000 && !window.localStorage.getItem(k2)) {
+      window.localStorage.setItem(k2, "1");
+      void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: s.id, title: "Lembrete: atendimento em menos de 2h", message: "Seu atendimento de " + meuAtivo.date.split("-").reverse().join("/") + " às " + meuAtivo.startTime + " está chegando. Se não puder ir, avise a barbearia.", read: false }).then(() => carregarNotifs(s.id));
+    }
+    const km = "barbearia_multa90_" + meuAtivo.id;
+    if (meuClub && msA <= 90 * 60 * 1000 && !window.localStorage.getItem(km)) {
+      window.localStorage.setItem(km, "1");
+      void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: s.id, title: "Aviso de multa por falta", message: "Faltam menos de 1h30 para seu atendimento. Se faltar sem justificativa, será aplicada multa de R$ " + precoMulta().toFixed(2).replace(".", ",") + " (50% do corte atual). Justifique com a recepção antes do horário.", read: false }).then(() => carregarNotifs(s.id));
+    }
+  }, [meuAtivo, meuClub]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -300,6 +360,24 @@ export default function Home() {
       const stAny = loadStore() as unknown as { services?: { name: string; duration?: number }[] };
       const svc = (stAny.services || []).find((x) => x.name === r.servico);
       const dur = svc?.duration || 30;
+      try {
+        const raw1 = window.localStorage.getItem("barbearia_appointments_v1");
+        const list1: V1Appt[] = raw1 ? JSON.parse(raw1) : [];
+        const v1 = list1.find((x) => x.id === aid);
+        const stl = String(v1?.status || "").toLowerCase();
+        if (stl === "cancelado") {
+          void createClient().from("barbearia_cliente_agendas").update({ status: "cancelado" }).eq("id", r.id);
+          void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: s.id, title: "Agendamento cancelado", message: "A barbearia cancelou o atendimento de " + r.data.split("-").reverse().join("/") + ". Você já pode agendar novamente.", read: false });
+          setMeuAtivo(null);
+          return;
+        }
+        if (stl.includes("pago")) {
+          void createClient().from("barbearia_cliente_agendas").update({ status: "pago" }).eq("id", r.id);
+          void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: s.id, title: "Atendimento finalizado", message: "Obrigado pela visita! Atendimento de " + r.data.split("-").reverse().join("/") + " finalizado. Já pode agendar o próximo.", read: false });
+          setMeuAtivo(null);
+          return;
+        }
+      } catch {}
       const fim = new Date(r.data + "T" + (r.hora || "00:00").slice(0, 5) + ":00");
       const fimMs = isNaN(fim.getTime()) ? 0 : fim.getTime() + dur * 60000;
       if (fimMs && Date.now() > fimMs + 12 * 3600 * 1000) {
@@ -323,7 +401,7 @@ export default function Home() {
     } catch { setMeuAtivo(null); }
   }
 
-  async function salvarEdicao(patch: { date?: string; startTime?: string; barber?: string; addService?: string }) {
+  async function salvarEdicao(patch: { date?: string; startTime?: string; barber?: string; addService?: string; addProduct?: string }) {
     if (!meuAtivo || edBusy) return;
     const msAte = new Date(meuAtivo.date + "T" + meuAtivo.startTime).getTime() - Date.now();
     if (!(msAte > 3600000)) { setFeedback("Edições só até 1h antes do atendimento."); return; }
@@ -359,6 +437,13 @@ export default function Home() {
         item.services = [...(item.services || []), { name: patch.addService, price: svc?.price ?? 0, duration: svc?.duration ?? 30 }];
         item.duration = (item.duration || 30) + (svc?.duration ?? 30);
       }
+      if (patch.addProduct) {
+        const prods = (st as unknown as { products?: { name: string; price: number }[] }).products || [];
+        const pr = prods.find((x) => x.name === patch.addProduct);
+        const it2 = item as unknown as { products?: { name: string; price: number; qty: number }[]; clientName?: string };
+        it2.products = [...(it2.products || []), { name: patch.addProduct, price: pr?.price ?? 0, qty: 1 }];
+        void createClient().from("admin_notifications").insert({ type: "pedido_produto", title: "Cliente pediu produto", message: (it2.clientName || "") + " adicionou " + patch.addProduct + " à comanda do atendimento de " + item.date.split("-").reverse().join("/") + ". Separar no estoque.", target_tab: "caixa" });
+      }
       const listNorm = list.map((x) => ({ ...x, duration: x.duration || 30 }));
       window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(listNorm));
       void replaceSchedule(listNorm).catch(() => {});
@@ -369,7 +454,7 @@ export default function Home() {
         void createClient().from("admin_notifications").insert({ type: "agendamento_editado", title: "Agendamento editado pelo cliente", message: item.clientName + " · " + item.date + " " + item.startTime + " (" + item.barber + ")", read: false, target_tab: "agendamentos" });
       } catch {}
       setFeedback("Agendamento atualizado com sucesso.");
-      setEdData(""); setEdHora(""); setEdSvc(""); setEdBarber("");
+      setEdData(""); setEdHora(""); setEdSvc(""); setEdBarber(""); setEdProd("");
       void carregarMeusAppts();
     } finally { setEdBusy(false); }
   }
@@ -706,6 +791,11 @@ export default function Home() {
                       <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{notifUnread}</span>
                     )}
                   </button>
+                  {meuClub ? (
+                    <button type="button" onClick={() => { setClubPanel((v) => !v); setConviteClub(false); }} className="text-xs font-bold bg-[#D4AF37] text-zinc-950 rounded-xl px-3 py-2 cursor-pointer">⭐ Meu Club</button>
+                  ) : (
+                    <button type="button" onClick={() => { setConviteClub((v) => !v); setClubPanel(false); }} className="text-xs font-bold bg-zinc-800 text-zinc-500 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer" title="Exclusivo para clientes Club">⭐ Cliente Club 🔒</button>
+                  )}
                   <button type="button" onClick={() => { setCpOpen((v) => !v); setCpErr(""); }} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Alterar senha</button>
                   <button type="button" onClick={handleLogout} className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer">Trocar conta</button>
                 </div>
@@ -730,6 +820,80 @@ export default function Home() {
                 )}
               </div>
             )}
+
+            {cliente && conviteClub && !meuClub && (
+              <div className="bg-gradient-to-b from-[#D4AF37]/15 to-zinc-900 border border-[#D4AF37] rounded-2xl p-5 space-y-3 text-center">
+                <p className="text-2xl">⭐</p>
+                <h3 className="font-bold text-base text-[#E5C158]">Torne-se Cliente Club!</h3>
+                <p className="text-xs text-zinc-300">Cortes já inclusos todo mês (4 usos), extras com condição especial, prioridade na agenda e a área exclusiva <strong>Meu Club</strong>: meses pagos, loja, controle de cortes e pendências. A função Cliente Club desbloqueia na hora da assinatura.</p>
+                <a href="/club" className="inline-block bg-[#D4AF37] hover:bg-[#E5C158] text-zinc-950 font-bold text-sm rounded-xl px-5 py-2.5 cursor-pointer">Quero conhecer o Club →</a>
+              </div>
+            )}
+
+            {cliente && clubPanel && meuClub && (() => {
+              const criado = new Date(meuClub.created_at);
+              const baseAno = criado.getFullYear();
+              const baseMes = criado.getMonth();
+              const hoje = new Date();
+              const mesesPagos: string[] = [];
+              for (let i = 0; i < (meuClub.months_covered || 0); i++) {
+                const d = new Date(baseAno, baseMes + i, 1);
+                mesesPagos.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
+              }
+              const mesAtualKey = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0");
+              const mesEmDia = mesesPagos.includes(mesAtualKey);
+              const mesesNome = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+              const pm = meuClub.payment_method || "";
+              const pmTxt = /cart/.test(pm) ? "cartão — 1 cobrança por mês, automática" : /pix|debit/.test(pm) ? "PIX/débito — 2 mensalidades antecipadas" : pm;
+              const prodsC = (loadStore() as unknown as { products?: { name: string; price: number; stock?: number; estoque?: number; quantity?: number; qty?: number }[] }).products || [];
+              return (
+                <div className="bg-gradient-to-b from-[#D4AF37]/10 to-zinc-900 border border-[#D4AF37] rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <h3 className="font-bold text-base text-[#E5C158]">⭐ Meu Club</h3>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[#F3D066] font-bold">{meuClub.plan_name}</span>
+                  </div>
+                  <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 text-xs space-y-1">
+                    <p className="text-zinc-300"><strong>Assinatura:</strong> R$ {Number(meuClub.monthly_price || 0).toFixed(2).replace(".", ",")}/mês · {pmTxt}</p>
+                    <p className="text-zinc-300"><strong>Cortes usados neste mês:</strong> {clubCortes}/4{clubCortes >= 4 ? <span className="text-amber-300 font-bold"> — limite do plano atingido; próximos cortes entram como extra</span> : null}</p>
+                    <p className="text-zinc-500"><strong>Política de faltas:</strong> multa de R$ {precoMulta().toFixed(2).replace(".", ",")} em falta sem justificativa a menos de 1h do horário. Justifique antes para não pagar.</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-zinc-300 mb-1.5">Meses pagos</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {mesesPagos.length === 0 ? <span className="text-xs text-zinc-500">Nenhum mês registrado ainda.</span> : mesesPagos.map((m) => (
+                        <span key={m} className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">{mesesNome[Number(m.slice(5, 7)) - 1]}/{m.slice(0, 4)} ✓</span>
+                      ))}
+                    </div>
+                  </div>
+                  {mesEmDia ? (
+                    <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/40 rounded-xl px-3 py-2">Mensalidade do mês em dia ✓</p>
+                  ) : (
+                    <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/40 rounded-xl px-3 py-2 space-y-2">
+                      <p><strong>Mensalidade pendente.</strong> Regularize para manter os benefícios do Club.</p>
+                      <a href="/club/pagamento" className="inline-block bg-[#D4AF37] text-zinc-950 font-bold rounded-xl px-4 py-2 cursor-pointer">Atualizar pagamento →</a>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-xs font-bold text-zinc-300 mb-1.5">Loja — comprar ou reservar</p>
+                    <div className="space-y-1.5">
+                      {prodsC.length === 0 ? <p className="text-xs text-zinc-500">Nenhum produto cadastrado na loja ainda.</p> : prodsC.map((p) => {
+                        const est = typeof p.stock === "number" ? p.stock : typeof p.estoque === "number" ? p.estoque : typeof p.quantity === "number" ? p.quantity : typeof p.qty === "number" ? p.qty : null;
+                        return (
+                          <div key={p.name} className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60 border border-zinc-800 rounded-xl px-3 py-2">
+                            <div className="text-xs">
+                              <p className="text-zinc-200 font-bold">{p.name}</p>
+                              <p className="text-zinc-500">R$ {Number(p.price || 0).toFixed(2).replace(".", ",")} · {est === null ? "consulte o estoque" : est > 0 ? est + " em estoque" : "esgotado"}</p>
+                            </div>
+                            <button type="button" disabled={est !== null && est <= 0} onClick={() => { const ss = getClienteSession(); if (!ss) return; void createClient().from("admin_notifications").insert({ type: "pedido_produto", title: "Pedido de produto", message: ss.nome + " quer comprar/reservar: " + p.name + " (R$ " + Number(p.price || 0).toFixed(2).replace(".", ",") + ").", target_tab: "caixa" }); void createClient().from("barbearia_cliente_notifs").insert({ cliente_id: ss.id, title: "Pedido enviado", message: p.name + ": a barbearia recebeu seu pedido e vai separar para retirada." }).then(() => carregarNotifs(ss.id)); }} className="text-[11px] font-bold bg-[#D4AF37] text-zinc-950 rounded-lg px-3 py-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">{est !== null && est <= 0 ? "Sem estoque" : "Comprar / reservar"}</button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-zinc-500 mt-1">Retirada na barbearia — combine de levar no seu atendimento reservado.</p>
+                  </div>
+                </div>
+              );
+            })()}
 
             {cliente && (() => {
               const invLink = typeof window !== "undefined" ? window.location.origin : "";
@@ -802,6 +966,17 @@ export default function Home() {
                     <p className="text-zinc-400 text-xs">{meuAtivo.date.split("-").reverse().join("/")} às {meuAtivo.startTime} · {meuAtivo.barber}</p>
                     <p className="text-zinc-500 text-[11px]">Duração: {meuAtivo.duration || 30} min</p>
                   </div>
+                  {(() => {
+                    const msA = new Date(meuAtivo.date + "T" + meuAtivo.startTime).getTime() - Date.now();
+                    if (msA <= 0) return null;
+                    if (msA <= 90 * 60 * 1000 && meuClub) {
+                      return <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/40 rounded-xl px-3 py-2"><strong>Atenção — faltam menos de 1h30:</strong> se faltar sem justificativa, será aplicada multa de R$ {precoMulta().toFixed(2).replace(".", ",")} (50% do corte atual). Não pode vir? Justifique com a recepção antes do horário.</p>;
+                    }
+                    if (msA <= 2 * 3600 * 1000) {
+                      return <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/40 rounded-xl px-3 py-2"><strong>Seu atendimento é em menos de 2 horas.</strong> Confirme presença ou avise a barbearia caso não possa ir.</p>;
+                    }
+                    return null;
+                  })()}
                   {editavel ? (
                     <div className="space-y-3 text-xs">
                       <p className="text-zinc-400">Edite gratuitamente até <strong className="text-amber-300">1h antes</strong> do horário:</p>
@@ -828,7 +1003,14 @@ export default function Home() {
                           <option value="">Escolher serviço</option>
                           {services.map((s) => (<option key={s.id} value={s.name}>{s.name} — R$ {s.price.toFixed(2)}</option>))}
                         </select>
-                        <button onClick={() => salvarEdicao({ addService: edSvc })} disabled={!edSvc || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Adicionar à comanda</button>
+                        <button onClick={() => salvarEdicao({ addService: edSvc })} disabled={!edSvc || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Adicionar à comanda</button></div>
+                      <div className="bg-zinc-950/60 border border-zinc-800 rounded-xl p-3 space-y-2">
+                        <p className="font-bold text-zinc-300">Adicionar produto</p>
+                        <select value={edProd} onChange={(e) => setEdProd(e.target.value)} className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer">
+                          <option value="">Escolher produto</option>
+                          {((loadStore() as unknown as { products?: { name: string; price: number }[] }).products || []).map((p) => (<option key={p.name} value={p.name}>{p.name} — R$ {Number(p.price || 0).toFixed(2).replace(".", ",")}</option>))}
+                        </select>
+                        <button onClick={() => salvarEdicao({ addProduct: edProd })} disabled={!edProd || edBusy} className="w-full py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer disabled:opacity-50">Adicionar produto à comanda</button>
                       </div>
                     </div>
                   ) : (
