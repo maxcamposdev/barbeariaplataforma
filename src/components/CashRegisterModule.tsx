@@ -264,7 +264,7 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
     try {
       const raw = localStorage.getItem("barbearia_appointments_v1");
       const l = raw ? JSON.parse(raw) : [];
-      return (Array.isArray(l) ? l : []).filter((a: { kind?: string; status?: string; comandaCobrada?: boolean }) => a.kind !== "bloqueio" && a.status === "aguardando_pagamento" && !a.comandaCobrada);
+      return (Array.isArray(l) ? l : []).filter((a: { kind?: string; status?: string; comandaCobrada?: boolean }) => a.kind !== "bloqueio" && ["agendado", "pendente", "confirmado", "em_andamento", "aguardando_pagamento"].includes(String(a.status || "").toLowerCase()) && !a.comandaCobrada);
     } catch {
       return [];
     }
@@ -630,7 +630,7 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
               </select>
             </label>
             <label className="block">
-              <span className="text-zinc-400">Carregar comanda de atendimento (aguardando pagamento)</span>
+              <span className="text-zinc-400">Carregar comanda de atendimento (em aberto)</span>
               <select
                 value={cmdApptId ?? ""}
                 onChange={(e) => {

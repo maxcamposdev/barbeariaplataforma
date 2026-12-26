@@ -577,7 +577,7 @@ export default function ColaboradorPage() {
         <img src="/logo.jpg" alt="Barbearia" className="h-20 w-auto object-contain" />
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           <Lock className="w-3.5 h-3.5 text-[#E5C158]" />
-          <span><strong className="text-[#F3D066]">{loggedBarber}</strong> — Somente Consulta</span>
+          <span><strong className="text-[#F3D066]">{loggedBarber}</strong>{canComanda ? " — Atendimento autorizado" : " — Somente Consulta"}</span>
             <button type="button" onClick={() => { setPassOpen(true); setPassMsg(""); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-[#D4AF37]/50">
               <Lock className="w-3.5 h-3.5" /> Alterar senha
             </button>
@@ -760,14 +760,14 @@ export default function ColaboradorPage() {
                   </div>
                 ))}
                 <p className="text-right font-extrabold text-sm text-emerald-300">Total: {money(apptTotal)}</p>
-                {(activeAppt.status === "agendado" || activeAppt.status === "confirmado" || activeAppt.status === "em_andamento") && (
+                {["agendado", "pendente", "confirmado", "em_andamento"].includes(String(activeAppt.status || "agendado").toLowerCase()) && (
                   <div className="grid sm:grid-cols-2 gap-2">
                     <label className="block"><span className="text-zinc-400">+ Serviço</span><select value={apptSvcSel} onChange={(e) => setApptSvcSel(e.target.value)} className="w-full mt-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer"><option value="">—</option>{(store.services || []).map((s) => <option key={s.id} value={s.name}>{s.name} — {money(s.price)}</option>)}</select><button onClick={() => { addApptItem(activeAppt.id, "servico", apptSvcSel); setApptSvcSel("") }} className="w-full mt-1.5 py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer">+ Adicionar serviço</button></label>
                     <label className="block"><span className="text-zinc-400">+ Produto</span><select value={apptProdSel} onChange={(e) => setApptProdSel(e.target.value)} className="w-full mt-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 cursor-pointer"><option value="">—</option>{(store.products || []).map((p) => <option key={p.id} value={p.name}>{p.name} — {money(p.price)} ({p.stock} un)</option>)}</select><button onClick={() => { addApptItem(activeAppt.id, "produto", apptProdSel); setApptProdSel("") }} className="w-full mt-1.5 py-2 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer">+ Adicionar produto</button></label>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {(activeAppt.status === "agendado" || activeAppt.status === "confirmado") && (
+                  {["agendado", "pendente", "confirmado"].includes(String(activeAppt.status || "agendado").toLowerCase()) && (
                     <button onClick={() => setApptStatus(activeAppt.id, "em_andamento")} className="flex-1 py-2.5 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer">▶ Iniciar atendimento</button>
                   )}
                   {activeAppt.status === "em_andamento" && (
