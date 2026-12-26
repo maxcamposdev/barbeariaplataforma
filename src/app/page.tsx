@@ -390,14 +390,27 @@ export default function Home() {
       const at = { id: aid, rowId: r.id, apptId: r.appt_id, date: r.data, startTime: (r.hora || "").slice(0, 5), duration: dur, barber: r.barbeiro, services: [{ name: r.servico, price: svc?.price ?? 0, duration: dur }], clientName: s.nome, whatsapp: s.whatsapp, clientId: s.id, status: "agendado", products: [] } as V1Appt;
       try {
         const raw = window.localStorage.getItem("barbearia_appointments_v1");
-        const list: V1Appt[] = raw ? JSON.parse(raw) : [];
-        if (!list.some((x) => x.id === aid)) {
+        const rawList: V1Appt[] = raw ? JSON.parse(raw) : [];
+        const vKey = (x: V1Appt) => (x.rowId !== undefined ? "r" + String(x.rowId) : "") + x.date + "T" + x.startTime + "|" + (x.clientName || "") + "|" + (x.barber || "");
+        const vSeen = new Set<string>();
+        const list = rawList.filter((x) => { const k = vKey(x); if (vSeen.has(k)) return false; vSeen.add(k); return true; }).slice(0, 80);
+        if (list.length !== rawList.length) {
+          window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
+          void replaceSchedule(list).catch(() => {});
+        }
+        if (!list.some((x) => x.id === aid || (x.rowId !== undefined && String(x.rowId) === String(r.id)))) {
           list.unshift(at);
           window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
           void replaceSchedule(list).catch(() => {});
         }
       } catch {}
-      setMeuAtivo(at);
+      let exist: V1Appt | undefined;
+      try {
+        const raw2 = window.localStorage.getItem("barbearia_appointments_v1");
+        const list2: V1Appt[] = raw2 ? JSON.parse(raw2) : [];
+        exist = list2.find((x) => (x.rowId !== undefined && String(x.rowId) === String(r.id)) || x.id === aid);
+      } catch {}
+      setMeuAtivo(exist || at);
     } catch { setMeuAtivo(null); }
   }
 

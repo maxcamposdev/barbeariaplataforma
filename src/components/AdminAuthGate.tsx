@@ -49,7 +49,7 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
       email: email.trim().toLowerCase(), password,
     });
     if (authError || !data.user) {
-      setError("Não foi possível autenticar. Confira seu e-mail e senha.");
+      setError(("Não foi possível autenticar: " + (authError ? authError.message + " (código " + (authError.status || "?") + ")" : "confira e-mail e senha")));
       return;
     }
     const { data: membership, error: memberError } = await supabase
