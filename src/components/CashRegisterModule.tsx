@@ -27,7 +27,7 @@ import { useEffect, useMemo, useState } from "react";
 import { loadStore, saveStore } from "@/lib/store";
 import { replaceSchedule } from "@/lib/supabase/sync";
 
-type PayMethod = "Dinheiro" | "PIX" | "Débito" | "Crédito";
+type PayMethod = "Dinheiro" | "PIX" | "Débito" | "Crédito" | "Teste";
 type MovKind =
   | "entrada"
   | "suprimento"
@@ -323,7 +323,9 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
       }
     } else {
       const desc = `Comanda${cmdClient.trim() ? ` — ${cmdClient.trim()}` : ""} (${cmdItems.map((i) => i.name).join(", ")})`;
-      addMovement("comanda", desc, total, cmdPay, "Comanda");
+      if (cmdPay !== "Teste") {
+        addMovement("comanda", desc, total, cmdPay, "Comanda");
+      }
     }
 
     const soldProds = cmdItems.filter((i) => i.type === "produto");
@@ -710,6 +712,7 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <select value={cmdPay} onChange={(e) => setCmdPay(e.target.value as PayMethod)} className="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2">
+            <option value="Teste">Teste (sem lancamento)</option>
               <option>Dinheiro</option><option>PIX</option><option>Débito</option><option>Crédito</option>
             </select>
             <div className="flex items-center gap-3">
