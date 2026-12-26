@@ -35,9 +35,11 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
     });
-    void recheckMembership().catch(() => setChecked(true));
+    const checkTimer = window.setTimeout(() => setChecked(true), 6000);
+    void recheckMembership().catch(() => setChecked(true)).finally(() => { window.clearTimeout(checkTimer); });
     return () => {
       authSub.subscription.unsubscribe();
+      window.clearTimeout(checkTimer);
     };
   }, []);
 
