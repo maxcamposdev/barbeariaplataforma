@@ -126,6 +126,27 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
   const [cmdItems, setCmdItems] = useState<{ name: string; price: number; type: "servico" | "produto" }[]>([]);
   const [cmdApptId, setCmdApptId] = useState<number | null>(null);
 
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("barbearia_appointments_v1");
+      const list: unknown[] = raw ? JSON.parse(raw) : [];
+      const pref: Record<string, number> = { aguardando_pagamento: 0, em_andamento: 1, pago: 2, agendado: 3, pendente: 4, cancelado: 9, nao_compareceu: 9 };
+      const g: Record<string, Record<string, unknown>> = {};
+      for (const x of list) {
+        const it = x as Record<string, unknown>;
+        if (!it || (!it.date && !it.clientName)) continue;
+        const k = String(it.date || "") + "T" + String(it.startTime || "") + "|" + String(it.clientName || "") + "|" + String(it.barber || "");
+        const rank = pref[String(it.status || "").toLowerCase()] ?? 8;
+        if (!g[k] || rank < (pref[String(g[k].status || "").toLowerCase()] ?? 8)) g[k] = it;
+      }
+      const keep = Object.values(g).slice(0, 80);
+      if (keep.length !== list.length) {
+        window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(keep));
+        void replaceSchedule(keep as unknown as Parameters<typeof replaceSchedule>[0]).catch(() => {});
+      }
+    } catch {}
+  }, []);
+
   // Vale
   const [valeCollab, setValeCollab] = useState("");
   const [valeVal, setValeVal] = useState("");
