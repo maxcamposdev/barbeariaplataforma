@@ -121,7 +121,7 @@ export default function ColaboradorPage() {
   const [storePurchases, setStorePurchases] = useState<Vale[]>([]);
   const [folha, setFolha] = useState<{ released: Record<string, { releasedAt: string; report?: FolhaReportP }> }>({ released: {} });
   const [newAlertCount, setNewAlertCount] = useState(0);
-  const lastIdsRef = useRef<Set<number>>(new Set());
+  const lastIdsRef = useRef<Set<string>>(new Set());
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifInitRef = useRef(false);
 
@@ -138,20 +138,21 @@ export default function ColaboradorPage() {
       const rawAppt = localStorage.getItem(APPT_KEY);
       const listAppt: Appt[] = rawAppt ? JSON.parse(rawAppt) : [];
       if (Array.isArray(listAppt)) {
-        const currentIds = new Set(listAppt.map((a) => a.id));
+        const sigOf = (a: Appt) => [a.barber, a.date, a.startTime, a.kind || "", a.clientName || "", (a.services || []).length].join("|");
+        const sigSet = new Set(listAppt.map(sigOf));
         if (allowSound && activeBarber) {
           const added = listAppt.filter(
             (a) =>
               a.kind !== "bloqueio" &&
               a.barber === activeBarber &&
-              !lastIdsRef.current.has(a.id)
+              !lastIdsRef.current.has(sigOf(a))
           );
           if (added.length > 0) {
             setNewAlertCount((prev) => prev + added.length);
             playCollabChime();
           }
         }
-        lastIdsRef.current = currentIds;
+        lastIdsRef.current = sigSet;
         setAppts(listAppt);
       }
 
