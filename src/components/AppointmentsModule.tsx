@@ -232,7 +232,7 @@ export default function AppointmentsModule({
   const formTotalDur = isBlock
     ? Number(formBlockDur || 30)
     : selectedSvcs.reduce((a, b) => a + b.duration, 0) || 30;
-  const formTotalPrice = isBlock ? 0 : selectedSvcs.reduce((a, b) => a + b.price, 0);
+  const formTotalPrice = isBlock ? 0 : selectedSvcs.reduce((a, b) => a + (b.price || 0), 0);
 
   function toggleFormSvc(name: string) {
     setFormSvcNames((prev) =>
@@ -335,8 +335,8 @@ export default function AppointmentsModule({
   }
 
   function openCheckout(it: ScheduleItem) {
-    const svcT = it.services.reduce((a, b) => a + b.price, 0);
-    const prodT = it.products.reduce((a, b) => a + b.price * b.qty, 0);
+    const svcT = (it.services || []).reduce((a, b) => a + (b.price || 0), 0);
+    const prodT = (it.products || []).reduce((a, b) => a + b.price * b.qty, 0);
     const total = Math.max(0, svcT + prodT - it.discount);
     setDiscount(String(it.discount || 0));
     setSplits([{ method: "dinheiro", amount: total }]);
@@ -362,8 +362,8 @@ export default function AppointmentsModule({
     if (!activeItem) return;
     const valid = splits.filter((s) => Number(s.amount) > 0).map((s) => ({ ...s, amount: Number(s.amount) }));
     const paid = valid.reduce((a, b) => a + b.amount, 0);
-    const svcT = activeItem.services.reduce((a, b) => a + b.price, 0);
-    const prodT = activeItem.products.reduce((a, b) => a + b.price * b.qty, 0);
+    const svcT = (activeItem.services || []).reduce((a, b) => a + (b.price || 0), 0);
+    const prodT = (activeItem.products || []).reduce((a, b) => a + b.price * b.qty, 0);
     const total = Math.max(0, svcT + prodT - Number(discount || 0));
     if (total > 0 && !openSession) {
       setMsg({ type: "err", text: "Abra o caixa antes de confirmar o pagamento." });
@@ -458,7 +458,7 @@ export default function AppointmentsModule({
   const nowTopPx = ((nowMin - dynStartHour * 60) / SLOT_MIN) * PX_PER_SLOT;
   const showNowLine = selectedDate === todayISO() && nowMin >= dynStartHour * 60 && nowMin <= dynEndHour * 60;
   const checkoutTotal = activeItem
-    ? Math.max(0, activeItem.services.reduce((a, b) => a + b.price, 0) + activeItem.products.reduce((a, b) => a + b.price * b.qty, 0) - Number(discount || 0))
+    ? Math.max(0, (activeItem.services || []).reduce((a, b) => a + (b.price || 0), 0) + (activeItem.products || []).reduce((a, b) => a + b.price * b.qty, 0) - Number(discount || 0))
     : 0;
 
   return (
@@ -618,7 +618,7 @@ export default function AppointmentsModule({
                     const top = ((toMin(ev.startTime) - dynStartHour * 60) / SLOT_MIN) * PX_PER_SLOT;
                     const height = Math.max(PX_PER_SLOT * 2, (ev.duration / SLOT_MIN) * PX_PER_SLOT);
                     const st = STATUS_META[ev.status];
-                    const total = ev.services.reduce((a, s) => a + s.price, 0) + ev.products.reduce((a, p) => a + p.price * p.qty, 0);
+                    const total = (ev.services || []).reduce((a, s) => a + (s.price || 0), 0) + (ev.products || []).reduce((a, p) => a + p.price * p.qty, 0);
                     return (
                       <button key={ev.id} type="button" onClick={() => { setActiveId(ev.id); setCanceling(false); }} style={{ top: top + 1, height: height - 2 }} className={`absolute left-1 right-1 rounded-xl px-2.5 py-1 text-left overflow-hidden shadow-md cursor-pointer ${ev.kind === "bloqueio" ? "bg-zinc-800/90 border-l-4 border-zinc-500 text-zinc-300" : st.card}`}>
                         <div className="flex items-start justify-between gap-1">

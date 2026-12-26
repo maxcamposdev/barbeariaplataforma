@@ -271,7 +271,7 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
   }
 
   function finishComanda() {
-    const total = cmdItems.reduce((a, b) => a + b.price, 0);
+    const total = cmdItems.reduce((a, b) => a + (b.price || 0), 0);
     if (total <= 0) return;
 
     if (cmdBuyerType === "colaborador") {
@@ -692,7 +692,7 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
               <option>Dinheiro</option><option>PIX</option><option>Débito</option><option>Crédito</option>
             </select>
             <div className="flex items-center gap-3">
-              <span className="font-extrabold text-sm text-emerald-300">Total: {money(cmdItems.reduce((a, b) => a + b.price, 0))}</span>
+              <span className="font-extrabold text-sm text-emerald-300">Total: {money(cmdItems.reduce((a, b) => a + (b.price || 0), 0))}</span>
               <button type="button" onClick={finishComanda} className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer">Finalizar Comanda</button>
             </div>
           </div>
