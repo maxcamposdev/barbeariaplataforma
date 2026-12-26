@@ -398,6 +398,8 @@ export default function Home() {
           window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
           void replaceSchedule(list).catch(() => {});
         }
+        const sameSig = list.find((x) => x.date === r.data && (x.startTime || "").slice(0, 5) === (r.hora || "").slice(0, 5) && (x.clientName || "") === s.nome && (x.barber || "") === r.barbeiro);
+        if (sameSig) { setMeuAtivo(sameSig); return; }
         if (!list.some((x) => x.id === aid || (x.rowId !== undefined && String(x.rowId) === String(r.id)))) {
           list.unshift(at);
           window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(list));
