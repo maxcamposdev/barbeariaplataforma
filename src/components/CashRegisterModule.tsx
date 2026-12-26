@@ -1,3 +1,4 @@
+import { createClient } from "@/lib/supabase/client";
 "use client";
 
 const STORE_PURCHASES_KEY = "barbearia_collab_store_purchases_v1";
@@ -679,6 +680,12 @@ export default function CashRegisterModule({ store: propStore, onStoreChange }: 
                 ))}
               </select>
             </label>
+            {cmdApptId !== null && (
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { try { const raw = window.localStorage.getItem("barbearia_appointments_v1"); const l = raw ? JSON.parse(raw) : []; const alvo = l.find((a: { id: number }) => a.id === cmdApptId); const next = l.map((a: { id: number }) => (a.id === cmdApptId ? { ...a, status: "cancelado" } : a)); window.localStorage.setItem("barbearia_appointments_v1", JSON.stringify(next)); void replaceSchedule(next).catch(() => {}); void Promise.resolve(createClient().from("admin_notifications").insert({ type: "cancelamento", title: "Comanda cancelada no caixa", message: (alvo?.clientName || "Cliente") + " - atendimento devolvido como cancelado." })).catch(() => {}); } catch {} setCmdApptId(null); setCmdItems([]); setCmdClient(""); }} className="flex-1 py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-semibold cursor-pointer">✕ Cancelar comanda</button>
+                <button type="button" onClick={() => setCmdItems([])} className="flex-1 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs cursor-pointer">✎ Zerar itens (editar)</button>
+              </div>
+            )}
             {cmdBuyerType === "cliente" ? (
               <label className="block">
                 <span className="text-zinc-400">Cliente (opc.)</span>

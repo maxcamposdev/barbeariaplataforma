@@ -43,14 +43,17 @@ const PX_PER_SLOT = 18;
 const TOTAL_SLOTS = ((END_HOUR - START_HOUR) * 60) / SLOT_MIN;
 const TOTAL_HEIGHT = TOTAL_SLOTS * PX_PER_SLOT;
 
-const STATUS_META: Record<ApptStatus, { label: string; card: string; badge: string }> = {
-  agendado: { label: "Agendado", card: "bg-zinc-900 border-l-4 border-[#D4AF37]", badge: "bg-[#D4AF37]/20 text-[#F3D066]" },
-  confirmado: { label: "Confirmado", card: "bg-sky-950/70 border-l-4 border-sky-400", badge: "bg-sky-500/20 text-sky-300" },
-  em_andamento: { label: "Em andamento", card: "bg-amber-950/70 border-l-4 border-[#F3D066]", badge: "bg-[#F3D066] text-zinc-950" },
-  aguardando_pagamento: { label: "Aguard. pagto", card: "bg-orange-950/70 border-l-4 border-orange-400", badge: "bg-orange-500/20 text-orange-300" },
-  pago: { label: "Concluído e Pago", card: "bg-emerald-950/70 border-l-4 border-emerald-400", badge: "bg-emerald-500/20 text-emerald-300" },
-  cancelado: { label: "Cancelado", card: "bg-red-950/40 border-l-4 border-red-500 text-zinc-400 line-through", badge: "bg-red-500/20 text-red-300" },
-  nao_compareceu: { label: "Não compareceu", card: "bg-zinc-800/70 border-l-4 border-zinc-500 text-zinc-400", badge: "bg-zinc-700 text-zinc-300" },
+const STATUS_META: Record<string, { label: string; card: string; badge: string }> = {
+  Pendente: { label: "Agendado", card: "bg-[#0A1E33]/90 border-l-4 border-[#00E5FF] text-[#9AEAFF]", badge: "bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/40" },
+  agendado: { label: "Agendado", card: "bg-[#0A1E33]/90 border-l-4 border-[#00E5FF] text-[#9AEAFF]", badge: "bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/40" },
+  Confirmado: { label: "Confirmado", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/15 text-[#00FF9C] border border-[#00FF9C]/40" },
+  confirmado: { label: "Confirmado", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/15 text-[#00FF9C] border border-[#00FF9C]/40" },
+  em_andamento: { label: "Em atendimento", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/20 text-[#00FF9C] border border-[#00FF9C]/50" },
+  aguardando_pagamento: { label: "Aguardando caixa", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/20 text-[#00FF9C] border border-[#00FF9C]/50" },
+  pago: { label: "Finalizado", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/25 text-[#00FF9C] border border-[#00FF9C]/60" },
+  "Concluído": { label: "Finalizado", card: "bg-[#06251A]/90 border-l-4 border-[#00FF9C] text-[#9FFFCB]", badge: "bg-[#00FF9C]/25 text-[#00FF9C] border border-[#00FF9C]/60" },
+  nao_compareceu: { label: "Cliente faltou", card: "bg-[#2A1606]/90 border-l-4 border-[#FF9E00] text-[#FFC96B]", badge: "bg-[#FF9E00]/15 text-[#FF9E00] border border-[#FF9E00]/40" },
+  cancelado: { label: "Cancelado", card: "bg-zinc-800/80 border-l-4 border-zinc-500 text-zinc-400", badge: "bg-zinc-500/20 text-zinc-400 border border-zinc-500/40" },
 };
 
 const STORAGE_KEY = "barbearia_appointments_v1";
@@ -332,6 +335,10 @@ export default function AppointmentsModule({
 
   function setStatus(id: number, status: ApptStatus, reason?: string) {
     persist(items.map((x) => (x.id === id ? { ...x, status, ...(reason ? { cancelReason: reason } : {}) } : x)));
+    if (status === "cancelado") {
+      const it = items.find((x) => x.id === id);
+      if (it) void Promise.resolve(createClient().from("admin_notifications").insert({ type: "cancelamento", title: "Atendimento cancelado (admin)", message: (it.clientName || "Cliente") + " - " + (it.date || "") + " " + (it.startTime || "") + (reason ? ". Motivo: " + reason : "") })).catch(() => {});
+    }
   }
 
   function openCheckout(it: ScheduleItem) {
@@ -614,7 +621,7 @@ export default function AppointmentsModule({
                       />
                     );
                   })}
-                  {dayItems.filter((e) => e.barber === b.name).map((ev) => {
+                  {dayItems.filter((e) => e.barber === b.name && e.status !== "cancelado").map((ev) => {
                     const top = ((toMin(ev.startTime) - dynStartHour * 60) / SLOT_MIN) * PX_PER_SLOT;
                     const height = Math.max(PX_PER_SLOT * 2, (ev.duration / SLOT_MIN) * PX_PER_SLOT);
                     const st = ((STATUS_META as unknown as Record<string, { label: string; card: string; badge: string }>)[String(ev.status || "")] || Object.values(STATUS_META)[0]);
@@ -784,6 +791,12 @@ export default function AppointmentsModule({
               <h4 className="font-bold text-sm text-[#E5C158] mb-3">Atendimentos por profissional</h4>
               {report.barberCount.length === 0 ? <p className="text-xs text-zinc-500">Sem dados ainda.</p> : report.barberCount.map(([k, v]) => (
                 <div key={k} className="flex justify-between text-xs py-1.5 border-b border-zinc-800/60"><span>{k}</span><span className="font-bold text-[#F3D066]">{v}</span></div>
+              ))}
+            </div>
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 md:col-span-2">
+              <h4 className="font-bold text-sm text-[#E5C158] mb-3">Motivos de cancelamento</h4>
+              {items.filter((x) => x.status === "cancelado").length === 0 ? <p className="text-xs text-zinc-500">Sem cancelamentos.</p> : items.filter((x) => x.status === "cancelado").slice(0, 12).map((x) => (
+                <div key={x.id} className="flex justify-between gap-3 text-xs py-1.5 border-b border-zinc-800/60"><span>{(x.date || "").split("-").reverse().join("/")} {x.startTime} · {x.clientName} ({x.barber})</span><span className="text-red-300 text-right">{x.cancelReason || "sem motivo registrado"}</span></div>
               ))}
             </div>
           </div>

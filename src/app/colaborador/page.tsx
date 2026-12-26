@@ -138,10 +138,16 @@ export default function ColaboradorPage() {
       const rawAppt = localStorage.getItem(APPT_KEY);
       const listAppt: Appt[] = rawAppt ? JSON.parse(rawAppt) : [];
       if (Array.isArray(listAppt)) {
+        const rankS: Record<string, number> = { aguardando_pagamento: 0, em_andamento: 1, pago: 2, confirmado: 3, agendado: 4, pendente: 4, nao_compareceu: 5, cancelado: 6 };
+        const sigS = (a: Appt) => (a.date || "") + "T" + (a.startTime || "") + "|" + (a.clientName || "") + "|" + (a.barber || "");
+        const bestS: Record<string, Appt> = {};
+        for (const a of listAppt) { const k = sigS(a); const rk = rankS[String(a.status || "").toLowerCase()] ?? 7; if (!bestS[k] || rk < (rankS[String(bestS[k].status || "").toLowerCase()] ?? 7)) bestS[k] = a; }
+        const cleanS = Object.values(bestS).slice(0, 80);
+        if (cleanS.length !== listAppt.length) { persistAppts(cleanS); }
         const sigOf = (a: Appt) => [a.barber, a.date, a.startTime, a.kind || "", a.clientName || "", (a.services || []).length].join("|");
-        const sigSet = new Set(listAppt.map(sigOf));
+        const sigSet = new Set(cleanS.map(sigOf));
         if (allowSound && activeBarber) {
-          const added = listAppt.filter(
+          const added = cleanS.filter(
             (a) =>
               a.kind !== "bloqueio" &&
               a.barber === activeBarber &&
@@ -153,7 +159,7 @@ export default function ColaboradorPage() {
           }
         }
         lastIdsRef.current = sigSet;
-        setAppts(listAppt);
+        setAppts(cleanS);
       }
 
       const rawClub = localStorage.getItem(CLUB_KEY);
@@ -708,7 +714,7 @@ export default function ColaboradorPage() {
                     {slots.map((t) => (
                       <div key={t} style={{ height: PX_PER_SLOT }} className="border-t border-zinc-900/80" />
                     ))}
-                    {dayAppts.map((ev) => {
+                    {dayAppts.filter((ev) => ev.status !== "cancelado").map((ev) => {
                       const top = ((toMin(ev.startTime) - START_HOUR * 60) / SLOT_MIN) * PX_PER_SLOT;
                       const height = Math.max(PX_PER_SLOT, (ev.duration / SLOT_MIN) * PX_PER_SLOT);
                       return (
@@ -719,7 +725,7 @@ export default function ColaboradorPage() {
                           className={`absolute left-1.5 right-1.5 rounded-xl px-3 py-1.5 overflow-hidden text-xs border-l-4 cursor-pointer ${ev.kind !== "bloqueio" && canComanda ? "hover:border-emerald-400 " : ""}${
                             ev.kind === "bloqueio"
                               ? "bg-zinc-800/90 border-zinc-500 text-zinc-300"
-                              : "bg-zinc-900 border-[#D4AF37] text-white"
+                              : ev.status === "em_andamento" || ev.status === "aguardando_pagamento" || ev.status === "pago" ? "bg-[#06251A]/90 border-[#00FF9C] text-[#9FFFCB]" : ev.status === "nao_compareceu" ? "bg-[#2A1606]/90 border-[#FF9E00] text-[#FFC96B]" : "bg-[#0A1E33]/90 border-[#00E5FF] text-[#9AEAFF]"
                           }`}
                         >
                           <p className="font-bold truncate">
@@ -771,7 +777,11 @@ export default function ColaboradorPage() {
                     <button onClick={() => setApptStatus(activeAppt.id, "em_andamento")} className="flex-1 py-2.5 rounded-xl bg-[#D4AF37] text-zinc-950 font-bold cursor-pointer">▶ Iniciar atendimento</button>
                   )}
                   {activeAppt.status === "em_andamento" && (
+                    <>
                     <button onClick={() => setApptStatus(activeAppt.id, "aguardando_pagamento")} className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer">✓ Finalizar atendimento</button>
+                    <button onClick={() => { const m = window.prompt("Motivo do cancelamento (obrigatorio):"); if (!m || !m.trim()) return; try { const raw = window.localStorage.getItem("barbearia_cancelamentos_v1"); const l = raw ? JSON.parse(raw) : []; l.unshift({ id: Date.now(), date: activeAppt.date, startTime: activeAppt.startTime, clientName: activeAppt.clientName, barber: activeAppt.barber, motivo: m.trim(), quando: new Date().toLocaleString("pt-BR"), origem: "portal" }); window.localStorage.setItem("barbearia_cancelamentos_v1", JSON.stringify(l.slice(0, 100))); } catch {} void Promise.resolve(createClient().from("admin_notifications").insert({ type: "cancelamento", title: "Atendimento cancelado no portal", message: activeAppt.clientName + " - " + activeAppt.date.split("-").reverse().join("/") + " " + activeAppt.startTime + " (" + activeAppt.barber + "). Motivo: " + m.trim() })).catch(() => {}); setApptStatus(activeAppt.id, "cancelado"); setActiveApptId(null); }} className="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-semibold cursor-pointer">✕ Cancelar atendimento</button>
+                    <button onClick={() => { setApptStatus(activeAppt.id, "nao_compareceu"); void Promise.resolve(createClient().from("admin_notifications").insert({ type: "falta_cliente", title: "Cliente faltou (portal)", message: activeAppt.clientName + " - " + activeAppt.date.split("-").reverse().join("/") + " " + activeAppt.startTime + " (" + activeAppt.barber + "). Avaliar multa." })).catch(() => {}); setActiveApptId(null); }} className="w-full py-2 rounded-xl bg-orange-500/15 border border-orange-500/40 text-orange-300 text-xs font-semibold cursor-pointer">🚫 Cliente faltou</button>
+                    </>
                   )}
                   {activeAppt.status === "aguardando_pagamento" && (
                     <span className="flex-1 py-2.5 rounded-xl bg-orange-500/15 border border-orange-500/40 text-orange-300 font-bold text-center">Aguardando cobrança no caixa</span>
