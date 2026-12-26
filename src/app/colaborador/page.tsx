@@ -77,8 +77,12 @@ function money(v: number) {
   return `R$ ${Number(v || 0).toFixed(2).replace(".", ",")}`;
 }
 
+let lastChimeAt = 0;
 function playCollabChime() {
   if (typeof window === "undefined") return;
+  const nowT = Date.now();
+  if (nowT - lastChimeAt < 60000) return;
+  lastChimeAt = nowT;
   try {
     const audio = new Audio("/notificacao.mp3");
     audio.volume = 0.85;
