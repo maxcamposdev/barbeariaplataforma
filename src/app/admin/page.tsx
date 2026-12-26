@@ -93,7 +93,7 @@ export default function AdminPage() {
         setSaleProdId(String(remote.products[0]?.id ?? ""));
         setSaleBarber(remote.barbers[0]?.name ?? "");
       })
-      .catch((error) => console.error("Falha ao carregar dados sincronizados do Supabase:", error))
+      .catch((error) => console.warn("Falha ao carregar dados sincronizados do Supabase:", error))
       .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; unsubscribe(); };
   }, []);
