@@ -617,7 +617,7 @@ export default function AppointmentsModule({
                   {dayItems.filter((e) => e.barber === b.name).map((ev) => {
                     const top = ((toMin(ev.startTime) - dynStartHour * 60) / SLOT_MIN) * PX_PER_SLOT;
                     const height = Math.max(PX_PER_SLOT * 2, (ev.duration / SLOT_MIN) * PX_PER_SLOT);
-                    const st = STATUS_META[ev.status];
+                    const st = ((STATUS_META as unknown as Record<string, { label: string; card: string; badge: string }>)[String(ev.status || "")] || Object.values(STATUS_META)[0]);
                     const total = (ev.services || []).reduce((a, s) => a + (s.price || 0), 0) + (ev.products || []).reduce((a, p) => a + p.price * p.qty, 0);
                     return (
                       <button key={ev.id} type="button" onClick={() => { setActiveId(ev.id); setCanceling(false); }} style={{ top: top + 1, height: height - 2 }} className={`absolute left-1 right-1 rounded-xl px-2.5 py-1 text-left overflow-hidden shadow-md cursor-pointer ${ev.kind === "bloqueio" ? "bg-zinc-800/90 border-l-4 border-zinc-500 text-zinc-300" : st.card}`}>
@@ -740,7 +740,7 @@ export default function AppointmentsModule({
                   </thead>
                   <tbody className="divide-y divide-zinc-800/70">
                     {list.map((it) => {
-                      const st = STATUS_META[it.status];
+                      const st = ((STATUS_META as unknown as Record<string, { label: string; card: string; badge: string }>)[String(it.status || "")] || Object.values(STATUS_META)[0]);
                       return (
                         <tr key={it.id} className="hover:bg-zinc-800/40">
                           <td className="py-2.5 px-3 whitespace-nowrap text-zinc-300">{it.date} · {it.startTime}</td>
